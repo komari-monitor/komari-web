@@ -325,11 +325,15 @@ const FileManagerPanel = ({
     void loadDirectory("/");
   }, [loadDirectory, uuid]);
 
-  const refresh = useCallback(async () => {
+  const refreshCurrentDirectory = useCallback(async () => {
     const targetPath = normalizeRemotePath(currentPath || "/");
     await loadDirectory(targetPath);
-    setRefreshToken((value) => value + 1);
   }, [currentPath, loadDirectory]);
+
+  const refresh = useCallback(async () => {
+    await refreshCurrentDirectory();
+    setRefreshToken((value) => value + 1);
+  }, [refreshCurrentDirectory]);
 
   const { uploadProgress, uploadFiles, uploadBlob, cancelUpload } = useRemoteFileUpload(
     uuid,
@@ -1305,8 +1309,8 @@ const FileManagerPanel = ({
           fontFamily={terminalSettings?.fontFamily}
           terminalSettings={terminalSettings}
           onOpenChange={setEditorOpen}
-          onSaved={() => void refresh()}
-          onChanged={() => void refresh()}
+          onSaved={() => void refreshCurrentDirectory()}
+          onChanged={() => void refreshCurrentDirectory()}
         />
       )}
       <FileContextMenu

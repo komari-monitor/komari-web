@@ -146,10 +146,6 @@ interface OutlineNode {
   children: OutlineNode[];
 }
 
-interface PendingTreeDelete {
-  files: RemoteFileInfo[];
-}
-
 type PendingClose =
   | { kind: "dialog" }
   | { kind: "tab"; path: string }
@@ -457,7 +453,7 @@ const FileEditorDialog = ({
   const [activePath, setActivePath] = useState<string | null>(null);
   const [pendingClose, setPendingClose] = useState<PendingClose>(null);
   const [pendingEncodingReopen, setPendingEncodingReopen] = useState<PendingEncodingReopen | null>(null);
-  const [pendingTreeDelete, setPendingTreeDelete] = useState<PendingTreeDelete | null>(null);
+  const [initialRevealDismissed, setInitialRevealDismissed] = useState(false);
   const [savingPaths, setSavingPaths] = useState<Set<string>>(new Set());
   const [fullscreen, setFullscreen] = useState(false);
   const [showExplorer, setShowExplorer] = useState(true);
@@ -745,7 +741,8 @@ const FileEditorDialog = ({
     if (!open) {
       openedInitialRef.current = "";
     }
-  }, [open]);
+    setInitialRevealDismissed(false);
+  }, [initialFile?.path, open, uuid]);
 
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
@@ -841,6 +838,9 @@ const FileEditorDialog = ({
 
   const closeDocumentsNow = useCallback((paths: string[]) => {
     const pathSet = new Set(paths);
+    if (initialFile && pathSet.has(initialFile.path)) {
+      setInitialRevealDismissed(true);
+    }
     for (const path of paths) {
       openModeRequestTokenRef.current.delete(path);
     }
@@ -858,7 +858,7 @@ const FileEditorDialog = ({
       closeContextMenu();
     }
     window.setTimeout(() => disposeDocumentModels(paths), 0);
-  }, [closeContextMenu, disposeDocumentModels]);
+  }, [closeContextMenu, disposeDocumentModels, initialFile]);
 
   const closeDocumentNow = useCallback(
     (path: string) => closeDocumentsNow([path]),
@@ -902,19 +902,29 @@ const FileEditorDialog = ({
     const normalizedPaths = paths.map(normalizeRemotePath);
     const pathSet = new Set(normalizedPaths);
     const prefixes = normalizedPaths.map((path) => (path.endsWith("/") ? path : `${path}/`));
+    const matchesRemoved = (targetPath: string) => {
+      const normalizedPath = normalizeRemotePath(targetPath);
+      return pathSet.has(normalizedPath) || prefixes.some((prefix) => normalizedPath.startsWith(prefix));
+    };
+    if (initialFile && matchesRemoved(initialFile.path)) {
+      setInitialRevealDismissed(true);
+    }
     const current = documentsRef.current;
-    const next = current.filter((document) => {
-      const normalizedPath = normalizeRemotePath(document.path);
-      return !pathSet.has(normalizedPath) && !prefixes.some((prefix) => normalizedPath.startsWith(prefix));
-    });
+    const removedDocPaths = current
+      .filter((document) => matchesRemoved(document.path))
+      .map((document) => document.path);
+    const removedDocSet = new Set(removedDocPaths);
+    const next = current.filter((document) => !removedDocSet.has(document.path));
     setDocuments(next);
     const active = activePathRef.current;
     if (active && !next.some((document) => document.path === active)) {
       const removedIndex = current.findIndex((document) => document.path === active);
       setActivePath(next[Math.min(Math.max(removedIndex, 0), next.length - 1)]?.path ?? null);
     }
-    window.setTimeout(() => disposeDocumentModels(paths), 0);
-  }, [disposeDocumentModels]);
+    if (removedDocPaths.length > 0) {
+      window.setTimeout(() => disposeDocumentModels(removedDocPaths), 0);
+    }
+  }, [disposeDocumentModels, initialFile]);
 
   const requestCloseDocument = useCallback((path: string) => {
     const document = documentsRef.current.find((item) => item.path === path);
@@ -1874,9 +1884,9 @@ const FileEditorDialog = ({
                     rootPath="/"
                     activePath={activePath ?? undefined}
                     refreshToken={refreshToken}
-                    revealPath={activePath ?? initialFile?.path ?? null}
+                    revealPath={activePath ?? (initialRevealDismissed ? null : initialFile?.path ?? null)}
                     onOpenFile={(file) => void openFile(file)}
-                    onDeleteFiles={(files) => setPendingTreeDelete({ files })}
+                    onFilesRemoved={handleFilesRemoved}
                     onFileRenamed={handleFileRenamed}
                     onChanged={onChanged}
                   />
@@ -2330,40 +2340,6 @@ const FileEditorDialog = ({
           destructive
           onConfirm={confirmReopenWithEncoding}
           onCancel={() => setPendingEncodingReopen(null)}
-        />
-
-        <ConfirmDialog
-          open={pendingTreeDelete !== null}
-          title={t("file_manager.delete", "Delete")}
-          description={pendingTreeDelete && pendingTreeDelete.files.length > 1
-            ? t("file_manager.confirm_delete_multiple", {
-                count: pendingTreeDelete.files.length,
-                defaultValue: `Delete ${pendingTreeDelete.files.length} items?`,
-              })
-            : t("file_manager.confirm_delete", {
-                name: pendingTreeDelete?.files[0]?.name ?? "",
-                defaultValue: `Delete ${pendingTreeDelete?.files[0]?.name ?? "this item"}?`,
-              })}
-          confirmLabel={t("common.delete", "Delete")}
-          cancelLabel={t("common.cancel", "Cancel")}
-          destructive
-          onConfirm={() => {
-            if (!pendingTreeDelete) return;
-            const files = pendingTreeDelete.files;
-            setPendingTreeDelete(null);
-            void (async () => {
-              try {
-                await Promise.all(files.map((file) => fileService.remove(file.path)));
-                handleFilesRemoved(files.map((file) => file.path));
-                onChanged?.();
-                toast.success(t("file_manager.action_success", "File operation completed"));
-              } catch (error) {
-                toast.error(error instanceof Error ? error.message : t("file_manager.action_failed", "File operation failed"));
-                onChanged?.();
-              }
-            })();
-          }}
-          onCancel={() => setPendingTreeDelete(null)}
         />
     </div>,
     document.body,

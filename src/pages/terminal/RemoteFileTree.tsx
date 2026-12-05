@@ -56,8 +56,17 @@ import {
 } from "./fileManagerApi";
 import { useRemoteFileUpload } from "./useRemoteFileUpload";
 import { useMarqueeSelection } from "./useMarqueeSelection";
+import ConfirmDialog from "./ConfirmDialog";
 import TerminalDialog from "./TerminalDialog";
 import TerminalUploadProgress from "./TerminalUploadProgress";
+import {
+  dedupeDeleteTargets,
+  getDeleteRefreshParents,
+  isSameOrDescendantTreePath,
+  normalizeTreePath,
+  pruneChildrenAfterDelete,
+  prunePathsAfterDelete,
+} from "./remoteFileTreeState";
 
 interface RemoteFileTreeProps {
   uuid: string;
@@ -66,7 +75,7 @@ interface RemoteFileTreeProps {
   refreshToken?: number;
   revealPath?: string | null;
   onOpenFile: (file: RemoteFileInfo) => void;
-  onDeleteFiles?: (files: RemoteFileInfo[]) => void;
+  onFilesRemoved?: (paths: string[]) => void;
   onFileRenamed?: (source: string, destination: string) => void;
   onChanged?: () => void;
 }
@@ -132,9 +141,12 @@ const findTreeFile = (
   path: string,
   children: Record<string, RemoteFileInfo[]>,
 ): RemoteFileInfo | null => {
-  if (path === rootPath) return null;
-  const parent = remoteDirname(path);
-  return children[parent]?.find((item) => item.path === path) ?? null;
+  const normalizedPath = normalizeTreePath(path);
+  if (!normalizedPath || normalizedPath === normalizeTreePath(rootPath)) return null;
+  const parent = normalizeTreePath(remoteDirname(normalizedPath));
+  return (
+    children[parent]?.find((item) => normalizeTreePath(item.path) === normalizedPath) ?? null
+  );
 };
 
 export const RemoteFileTree = ({
@@ -144,7 +156,7 @@ export const RemoteFileTree = ({
   refreshToken = 0,
   revealPath,
   onOpenFile,
-  onDeleteFiles,
+  onFilesRemoved,
   onFileRenamed,
   onChanged,
 }: RemoteFileTreeProps) => {
@@ -153,7 +165,11 @@ export const RemoteFileTree = ({
   const [children, setChildren] = useState<Record<string, RemoteFileInfo[]>>({});
   const childrenRef = useRef<Record<string, RemoteFileInfo[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const expandedRef = useRef<Set<string>>(expanded);
+  expandedRef.current = expanded;
   const [loading, setLoading] = useState<Set<string>>(new Set());
+  const treeEpochRef = useRef(0);
+  const dirRequestVersionsRef = useRef<Map<string, number>>(new Map());
   const [contextTarget, setContextTarget] = useState<RemoteFileInfo | null>(null);
   const selectedPathsRef = useRef<Set<string>>(new Set());
   const [, setSelectedPath] = useState<string | null>(null);
@@ -164,6 +180,7 @@ export const RemoteFileTree = ({
   const [internalDrag, setInternalDrag] = useState<string[] | null>(null);
   const [action, setAction] = useState<TreeAction | null>(null);
   const [actionFile, setActionFile] = useState<RemoteFileInfo | null>(null);
+  const [pendingDeleteFiles, setPendingDeleteFiles] = useState<RemoteFileInfo[]>([]);
   const [creatingEntry, setCreatingEntry] = useState<CreatingEntry | null>(null);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -171,6 +188,7 @@ export const RemoteFileTree = ({
   const [ownerValue, setOwnerValue] = useState("");
   const [groupValue, setGroupValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const treePanelRef = useRef<HTMLDivElement | null>(null);
   const isHoveredRef = useRef(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -180,27 +198,50 @@ export const RemoteFileTree = ({
 
   const loadDirectory = useCallback(
     async (path: string, force = false) => {
-      if (!force && childrenRef.current[path]) {
+      const key = normalizeTreePath(path);
+      if (!key) {
         return;
       }
-      setLoading((current) => new Set(current).add(path));
+      if (!force && childrenRef.current[key]) {
+        return;
+      }
+      const epoch = treeEpochRef.current;
+      const version = (dirRequestVersionsRef.current.get(key) ?? 0) + 1;
+      dirRequestVersionsRef.current.set(key, version);
+      setLoading((current) => new Set(current).add(key));
       try {
         // "/" is the virtual root on Windows; listing it returns mounted drives.
-        const items = await fileService.list(path);
+        const items = await fileService.list(key);
+        if (
+          treeEpochRef.current !== epoch ||
+          dirRequestVersionsRef.current.get(key) !== version
+        ) {
+          return;
+        }
         const resolvedItems = sortRemoteFiles(items);
         setChildren((current) => {
-          const next = { ...current, [path]: resolvedItems };
+          const next = { ...current, [key]: resolvedItems };
           childrenRef.current = next;
           return next;
         });
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Failed to load directory");
+        if (
+          treeEpochRef.current === epoch &&
+          dirRequestVersionsRef.current.get(key) === version
+        ) {
+          toast.error(error instanceof Error ? error.message : "Failed to load directory");
+        }
       } finally {
-        setLoading((current) => {
-          const next = new Set(current);
-          next.delete(path);
-          return next;
-        });
+        if (
+          treeEpochRef.current === epoch &&
+          dirRequestVersionsRef.current.get(key) === version
+        ) {
+          setLoading((current) => {
+            const next = new Set(current);
+            next.delete(key);
+            return next;
+          });
+        }
       }
     },
     [fileService],
@@ -217,36 +258,86 @@ export const RemoteFileTree = ({
     ),
   );
 
-  useEffect(() => {
-    setChildren({});
-    childrenRef.current = {};
-    setExpanded(new Set([rootPath]));
-    if (rootPath) {
-      void loadDirectory(rootPath, true);
-    }
-  }, [loadDirectory, refreshToken, rootPath]);
+  const prevIdentityRef = useRef<{ uuid: string; rootPath: string } | null>(null);
+  const prevRefreshTokenRef = useRef(refreshToken);
 
+  useEffect(() => {
+    const normalizedRoot = normalizeTreePath(rootPath);
+    const prevIdentity = prevIdentityRef.current;
+    const identityChanged =
+      !prevIdentity || prevIdentity.uuid !== uuid || prevIdentity.rootPath !== normalizedRoot;
+
+    if (identityChanged) {
+      prevIdentityRef.current = { uuid, rootPath: normalizedRoot };
+      prevRefreshTokenRef.current = refreshToken;
+      treeEpochRef.current += 1;
+      dirRequestVersionsRef.current.clear();
+      childrenRef.current = {};
+      setChildren({});
+      setLoading(new Set());
+      const initialExpanded = new Set(normalizedRoot ? [normalizedRoot] : []);
+      expandedRef.current = initialExpanded;
+      setExpanded(initialExpanded);
+      selectedPathsRef.current = new Set();
+      setSelectedPath(null);
+      lastSelectedPathRef.current = null;
+      setPendingDeleteFiles([]);
+      setDeleting(false);
+      if (normalizedRoot) {
+        void loadDirectory(normalizedRoot, true);
+      }
+      return;
+    }
+
+    if (prevRefreshTokenRef.current !== refreshToken) {
+      prevRefreshTokenRef.current = refreshToken;
+      if (normalizedRoot) {
+        const dirsToRefresh = new Set<string>([normalizedRoot]);
+        expandedRef.current.forEach((dir) => {
+          const normalizedDir = normalizeTreePath(dir);
+          if (
+            normalizedDir === normalizedRoot ||
+            childrenRef.current[normalizedDir] !== undefined
+          ) {
+            dirsToRefresh.add(normalizedDir);
+          }
+        });
+        dirsToRefresh.forEach((dir) => {
+          void loadDirectory(dir, true);
+        });
+      }
+    }
+  }, [loadDirectory, refreshToken, rootPath, uuid]);
 
   useEffect(() => {
     if (!rootPath || !revealPath) return;
-    const ancestors = remoteAncestors(revealPath).filter((path) => path !== rootPath && path !== revealPath);
+    const normalizedRoot = normalizeTreePath(rootPath);
+    const normalizedReveal = normalizeTreePath(revealPath);
+    const ancestors = remoteAncestors(normalizedReveal)
+      .map(normalizeTreePath)
+      .filter(
+        (path) =>
+          path !== normalizedRoot &&
+          path !== normalizedReveal &&
+          (normalizedRoot === "/" || isSameOrDescendantTreePath(path, normalizedRoot)),
+      );
     if (ancestors.length === 0) return;
     setExpanded((current) => {
       const next = new Set(current);
       ancestors.forEach((path) => next.add(path));
-      next.add(revealPath);
       return next;
     });
     ancestors.forEach((path) => void loadDirectory(path));
-  }, [loadDirectory, refreshToken, revealPath, rootPath]);
+  }, [loadDirectory, revealPath, rootPath]);
 
   const setSelectedOnly = useCallback((file: RemoteFileInfo) => {
-    selectedPathsRef.current = new Set([file.path]);
-    setSelectedPath(file.path);
-    lastSelectedPathRef.current = file.path;
+    const normalized = normalizeTreePath(file.path);
+    selectedPathsRef.current = new Set([normalized]);
+    setSelectedPath(normalized);
+    lastSelectedPathRef.current = normalized;
   }, []);
 
-  const normalizedRootPath = normalizeRemotePath(rootPath);
+  const normalizedRootPath = normalizeTreePath(rootPath);
   const {
     marqueeRect,
     marqueeActiveRef,
@@ -273,10 +364,11 @@ export const RemoteFileTree = ({
   });
 
   const handleSelect = useCallback((file: RemoteFileInfo, event: ReactMouseEvent<HTMLElement>) => {
+    const normalizedFilePath = normalizeTreePath(file.path);
     const orderedPaths = Array.from(treeScrollRef.current?.querySelectorAll<HTMLElement>("[data-tree-path]") ?? [])
       .map((element) => element.dataset.treePath)
-      .filter((path): path is string => Boolean(path) && path !== rootPath);
-    const index = orderedPaths.indexOf(file.path);
+      .filter((path): path is string => Boolean(path) && path !== normalizedRootPath);
+    const index = orderedPaths.indexOf(normalizedFilePath);
     const toggle = event.ctrlKey || event.metaKey;
     if (event.shiftKey && lastSelectedPathRef.current) {
       const anchorIndex = orderedPaths.indexOf(lastSelectedPathRef.current);
@@ -287,30 +379,31 @@ export const RemoteFileTree = ({
           next.add(orderedPaths[pathIndex]);
         }
         selectedPathsRef.current = next;
-        setSelectedPath(file.path);
+        setSelectedPath(normalizedFilePath);
         return;
       }
     }
     if (toggle) {
       const next = new Set(selectedPathsRef.current);
-      if (!next.delete(file.path)) next.add(file.path);
+      if (!next.delete(normalizedFilePath)) next.add(normalizedFilePath);
       selectedPathsRef.current = next;
-      setSelectedPath(next.size ? file.path : null);
-      lastSelectedPathRef.current = file.path;
+      setSelectedPath(next.size ? normalizedFilePath : null);
+      lastSelectedPathRef.current = normalizedFilePath;
       return;
     }
     setSelectedOnly(file);
-  }, [rootPath, setSelectedOnly]);
+  }, [normalizedRootPath, setSelectedOnly]);
 
   const toggleDirectory = useCallback(
     (path: string) => {
+      const key = normalizeTreePath(path);
       setExpanded((current) => {
         const next = new Set(current);
-        if (next.has(path)) {
-          next.delete(path);
+        if (next.has(key)) {
+          next.delete(key);
         } else {
-          next.add(path);
-          void loadDirectory(path);
+          next.add(key);
+          void loadDirectory(key);
         }
         return next;
       });
@@ -400,14 +493,15 @@ export const RemoteFileTree = ({
   );
 
   const startCreate = useCallback((kind: "file" | "folder", parentPath: string) => {
+    const key = normalizeTreePath(parentPath);
     setAction(null);
     setActionFile(null);
-    setCreatingEntry({ kind, parentPath, name: "" });
-    if (parentPath !== rootPath && parentPath !== "/") {
-      setExpanded((current) => new Set(current).add(parentPath));
-      void loadDirectory(parentPath);
+    setCreatingEntry({ kind, parentPath: key, name: "" });
+    if (key !== normalizedRootPath) {
+      setExpanded((current) => new Set(current).add(key));
+      void loadDirectory(key);
     }
-  }, [loadDirectory, rootPath]);
+  }, [loadDirectory, normalizedRootPath]);
 
   const submitCreate = useCallback(async () => {
     const entry = creatingEntry;
@@ -487,15 +581,113 @@ export const RemoteFileTree = ({
     uuid,
   ]);
 
+  const pruneRemovedState = useCallback((removedPaths: string[]) => {
+    if (removedPaths.length === 0) return;
+    const isRemoved = (path: string) =>
+      removedPaths.some((target) => isSameOrDescendantTreePath(path, target));
+
+    for (const [key, version] of dirRequestVersionsRef.current.entries()) {
+      if (isRemoved(key)) {
+        dirRequestVersionsRef.current.set(key, version + 1);
+      }
+    }
+
+    childrenRef.current = pruneChildrenAfterDelete(childrenRef.current, removedPaths);
+    setChildren((current) => {
+      const next = pruneChildrenAfterDelete(current, removedPaths);
+      childrenRef.current = next;
+      return next;
+    });
+
+    setExpanded((current) => prunePathsAfterDelete(current, removedPaths));
+    setLoading((current) => prunePathsAfterDelete(current, removedPaths));
+
+    const nextSelected = prunePathsAfterDelete(selectedPathsRef.current, removedPaths);
+    selectedPathsRef.current = nextSelected;
+    const firstSelected = nextSelected.size ? String(nextSelected.values().next().value) : null;
+    setSelectedPath(firstSelected);
+    if (lastSelectedPathRef.current && isRemoved(lastSelectedPathRef.current)) {
+      lastSelectedPathRef.current = firstSelected;
+    }
+
+    setContextTarget((current) => (current && isRemoved(current.path) ? null : current));
+    setRenamingPath((current) => (current && isRemoved(current) ? null : current));
+    setCreatingEntry((current) => (current && isRemoved(current.parentPath) ? null : current));
+    setClipboardSource((current) => {
+      if (!current) return null;
+      const remaining = current.paths.filter((path) => !isRemoved(path));
+      return remaining.length > 0 ? { ...current, paths: remaining } : null;
+    });
+  }, []);
+
+  const runPendingDelete = useCallback(async () => {
+    if (!uuid || pendingDeleteFiles.length === 0 || deleting) return;
+    const targets = dedupeDeleteTargets(pendingDeleteFiles);
+    if (targets.length === 0) {
+      setPendingDeleteFiles([]);
+      return;
+    }
+    setDeleting(true);
+    try {
+      const results = await Promise.allSettled(
+        targets.map((file) => fileService.remove(file.path)),
+      );
+      const removedPaths: string[] = [];
+      let firstError: unknown = null;
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          removedPaths.push(targets[index].path);
+        } else if (firstError === null) {
+          firstError = result.reason;
+        }
+      });
+
+      if (removedPaths.length > 0) {
+        pruneRemovedState(removedPaths);
+        onFilesRemoved?.(removedPaths);
+      }
+
+      setPendingDeleteFiles([]);
+      setDeleting(false);
+
+      const refreshParents = getDeleteRefreshParents(targets, removedPaths);
+      await Promise.all(refreshParents.map((parent) => loadDirectory(parent, true)));
+      onChanged?.();
+
+      if (firstError !== null) {
+        toast.error(
+          firstError instanceof Error
+            ? firstError.message
+            : t("file_manager.action_failed", "File operation failed"),
+        );
+      } else {
+        toast.success(t("file_manager.action_success", "File operation completed"));
+      }
+    } finally {
+      setPendingDeleteFiles([]);
+      setDeleting(false);
+    }
+  }, [
+    deleting,
+    fileService,
+    loadDirectory,
+    onChanged,
+    onFilesRemoved,
+    pendingDeleteFiles,
+    pruneRemovedState,
+    t,
+    uuid,
+  ]);
+
   const buildContextMenuItems = useCallback(
     (file: RemoteFileInfo | null): ContextMenuItemConfig[] => {
-      if (!file || file.path === rootPath) {
+      if (!file || normalizeTreePath(file.path) === normalizedRootPath) {
         return [
-          { key: "new-file", label: t("file_manager.new_file", "New File"), icon: <FilePlus2 size={14} />, onSelect: () => startCreate("file", rootPath) },
-          { key: "new-folder", label: t("file_manager.new_folder", "New Folder"), icon: <FolderPlus size={14} />, onSelect: () => startCreate("folder", rootPath) },
-          { key: "upload", label: t("file_manager.upload", "Upload"), icon: <Upload size={14} />, onSelect: () => openUpload(rootPath) },
-          { key: "paste", label: clipboardSource ? (clipboardSource.cut ? t("file_manager.move_here", "Move here") : t("file_manager.copy_here", "Copy here")) : t("file_manager.paste", "Paste"), icon: <FolderInput size={14} />, disabled: !clipboardSource, onSelect: () => void pasteInto(rootPath) },
-          { key: "refresh", label: t("common.refresh", "Refresh"), icon: <RefreshCw size={14} />, separatorBefore: true, onSelect: () => void loadDirectory(rootPath, true) },
+          { key: "new-file", label: t("file_manager.new_file", "New File"), icon: <FilePlus2 size={14} />, onSelect: () => startCreate("file", normalizedRootPath) },
+          { key: "new-folder", label: t("file_manager.new_folder", "New Folder"), icon: <FolderPlus size={14} />, onSelect: () => startCreate("folder", normalizedRootPath) },
+          { key: "upload", label: t("file_manager.upload", "Upload"), icon: <Upload size={14} />, onSelect: () => openUpload(normalizedRootPath) },
+          { key: "paste", label: clipboardSource ? (clipboardSource.cut ? t("file_manager.move_here", "Move here") : t("file_manager.copy_here", "Copy here")) : t("file_manager.paste", "Paste"), icon: <FolderInput size={14} />, disabled: !clipboardSource, onSelect: () => void pasteInto(normalizedRootPath) },
+          { key: "refresh", label: t("common.refresh", "Refresh"), icon: <RefreshCw size={14} />, separatorBefore: true, onSelect: () => void loadDirectory(normalizedRootPath, true) },
         ];
       }
 
@@ -529,15 +721,15 @@ export const RemoteFileTree = ({
           setRenameValue(file.name);
         } },
         { key: "permissions", label: t("file_manager.permissions", "Permissions"), icon: <KeyRound size={14} />, onSelect: () => beginAction("permissions", file) },
-        { key: "delete", label: t("file_manager.delete", "Delete"), icon: <Trash2 size={14} />, destructive: true, separatorBefore: true, onSelect: () => onDeleteFiles?.([file]) },
+        { key: "delete", label: t("file_manager.delete", "Delete"), icon: <Trash2 size={14} />, destructive: true, separatorBefore: true, onSelect: () => setPendingDeleteFiles([file]) },
       );
       return items;
     },
-    [beginAction, clipboardSource, copySelectedPaths, downloadFile, loadDirectory, onOpenFile, onDeleteFiles, openUpload, pasteInto, rootPath, startCreate, t, toggleDirectory],
+    [beginAction, clipboardSource, copySelectedPaths, downloadFile, loadDirectory, normalizedRootPath, onOpenFile, openUpload, pasteInto, startCreate, t, toggleDirectory],
   );
 
   const resolveActiveSelection = useCallback((file: RemoteFileInfo): RemoteFileInfo[] => {
-    if (!selectedPathsRef.current.has(file.path)) return [file];
+    if (!selectedPathsRef.current.has(normalizeTreePath(file.path))) return [file];
     const selected = Array.from(selectedPathsRef.current)
       .map((path) => findTreeFile(rootPath, path, children))
       .filter((item): item is RemoteFileInfo => Boolean(item));
@@ -591,9 +783,9 @@ export const RemoteFileTree = ({
       { key: "download", label: `${t("file_manager.download", "Download")} (${activeSelection.filter((item) => !item.is_dir).length})`, icon: <Download size={14} />, disabled: !activeSelection.some((item) => !item.is_dir), onSelect: () => activeSelection.filter((item) => !item.is_dir).forEach((item, index) => window.setTimeout(() => downloadFile(item), index * 180)) },
       { key: "copy", label: `${t("file_manager.copy", "Copy")} (${activeSelection.length})`, icon: <ClipboardCopy size={14} />, separatorBefore: true, onSelect: () => setClipboardSource({ paths: activeSelection.map((item) => item.path), cut: false }) },
       { key: "cut", label: `${t("file_manager.cut", "Cut")} (${activeSelection.length})`, icon: <Scissors size={14} />, onSelect: () => setClipboardSource({ paths: activeSelection.map((item) => item.path), cut: true }) },
-      { key: "delete", label: `${t("file_manager.delete", "Delete")} (${activeSelection.length})`, icon: <Trash2 size={14} />, destructive: true, separatorBefore: true, onSelect: () => onDeleteFiles?.(activeSelection) },
+      { key: "delete", label: `${t("file_manager.delete", "Delete")} (${activeSelection.length})`, icon: <Trash2 size={14} />, destructive: true, separatorBefore: true, onSelect: () => setPendingDeleteFiles(activeSelection) },
     ];
-  }, [downloadFile, onDeleteFiles, t]);
+  }, [downloadFile, t]);
 
   const buildTreeContextMenuItems = useCallback(
     (file: RemoteFileInfo | null): ContextMenuItemConfig[] => {
@@ -648,7 +840,7 @@ export const RemoteFileTree = ({
 
   const startInternalDrag = (file: RemoteFileInfo) => {
     const sourcePaths =
-      selectedPathsRef.current.has(file.path)
+      selectedPathsRef.current.has(normalizeTreePath(file.path))
         ? resolveActiveSelection(file).map((item) => item.path)
       : [file.path];
     internalDragPathsRef.current = sourcePaths;
@@ -708,12 +900,12 @@ export const RemoteFileTree = ({
         !activeEl || activeEl === document.body || activeEl === document.documentElement;
       if (!focusedInside && !(isHoveredRef.current && bodyFocused)) return;
 
-      let targetDir = rootPath;
+      let targetDir = normalizedRootPath;
       if (selectedPathsRef.current.size === 1) {
         const onlyPath = String(selectedPathsRef.current.values().next().value);
         const selectedEntry = findTreeFile(rootPath, onlyPath, childrenRef.current);
         if (selectedEntry) {
-          targetDir = selectedEntry.is_dir ? selectedEntry.path : remoteDirname(selectedEntry.path);
+          targetDir = normalizeTreePath(selectedEntry.is_dir ? selectedEntry.path : remoteDirname(selectedEntry.path));
         }
       }
 
@@ -722,7 +914,7 @@ export const RemoteFileTree = ({
       if (pastedFiles.length > 0) {
         event.preventDefault();
         closeContextMenu();
-        if (targetDir !== rootPath) {
+        if (targetDir !== normalizedRootPath) {
           setExpanded((current) => new Set(current).add(targetDir));
         }
         if (pastedFiles.length === 1) {
@@ -752,13 +944,13 @@ export const RemoteFileTree = ({
     };
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [action, clipboardSource, closeContextMenu, pasteInto, rootPath, t, uploadFiles, uuid]);
+  }, [action, clipboardSource, closeContextMenu, normalizedRootPath, pasteInto, rootPath, t, uploadFiles, uuid]);
 
   const renderNode = (file: RemoteFileInfo, depth: number, ancestors = new Set<string>()) => {
-    const normalizedPath = normalizeRemotePath(file.path);
+    const normalizedPath = normalizeTreePath(file.path);
     const isExpanded = expanded.has(normalizedPath);
     const isLoading = loading.has(normalizedPath);
-    const nested = isExpanded ? children[file.path] ?? [] : [];
+    const nested = isExpanded ? children[normalizedPath] ?? [] : [];
     const isContextTarget = contextTarget?.path === file.path;
     const isDropTarget =
       (dragTarget?.kind === "directory" && dragTarget.path === file.path) ||
@@ -794,9 +986,9 @@ export const RemoteFileTree = ({
           draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
           tapScale={0.985}
           className={`my-0.5 flex h-6 w-full items-center gap-1 rounded-[4px] border-0 pr-1 text-left text-xs transition-colors ${
-            activePath === file.path
+            activePath && normalizeTreePath(activePath) === normalizedPath
               ? "bg-white/[0.16] text-white"
-              : selectedPathsRef.current.has(file.path)
+              : selectedPathsRef.current.has(normalizedPath)
                 ? "bg-sky-500/25 text-white"
               : isContextTarget
                 ? "bg-white/[0.1] text-[#eeeeee]"
@@ -896,7 +1088,7 @@ export const RemoteFileTree = ({
             <Link2 size={11} className="ml-auto mr-1 shrink-0 text-[#6a9955]" />
           )}
           {/* 已有子项的刷新才显示行内转圈；第一次展开由下方占位行骨架表示 */}
-          {isLoading && children[file.path] !== undefined && <span className="ml-auto shrink-0"><Loading compact /></span>}
+          {isLoading && children[normalizedPath] !== undefined && <span className="ml-auto shrink-0"><Loading compact /></span>}
         </PressableButton>
         {file.is_dir && (
           // content 层：目录展开用高度弹簧，收起时保留当前速度顺势转向
@@ -906,9 +1098,9 @@ export const RemoteFileTree = ({
               Skeletonize 常驻，子项到达时同一容器揭开。正在此目录下新建时不进骨架（inert 会让输入框失焦）。
             */}
             <Skeletonize
-              loading={isExpanded && isLoading && children[file.path] === undefined && creatingEntry?.parentPath !== file.path}
+              loading={isExpanded && isLoading && children[normalizedPath] === undefined && creatingEntry?.parentPath !== normalizedPath}
             >
-            {isExpanded && isLoading && children[file.path] === undefined && creatingEntry?.parentPath !== file.path &&
+            {isExpanded && isLoading && children[normalizedPath] === undefined && creatingEntry?.parentPath !== normalizedPath &&
               TREE_PLACEHOLDER_ROWS.slice(0, depth === 0 ? 6 : 3).map((width, index) => (
                 <div
                   key={`placeholder-${index}`}
@@ -923,9 +1115,9 @@ export const RemoteFileTree = ({
             <AnimatePresence initial={false}>
               {isExpanded &&
                 nested
-                  .filter((child) => !ancestors.has(normalizeRemotePath(child.path)))
+                  .filter((child) => !ancestors.has(normalizeTreePath(child.path)))
                   .map((child) => renderNode(child, depth + 1, new Set(ancestors).add(normalizedPath)))}
-              {isExpanded && creatingEntry?.parentPath === file.path && (
+              {isExpanded && creatingEntry?.parentPath === normalizedPath && (
                 <motion.div
                   key={`${file.path}-creating`}
                   initial={CONTENT_MOTION.item.initial}
@@ -1079,6 +1271,30 @@ export const RemoteFileTree = ({
         onCancel={() => {
           setAction(null);
           setActionFile(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteFiles.length > 0}
+        title={t("file_manager.delete", "Delete")}
+        description={
+          pendingDeleteFiles.length > 1
+            ? t("file_manager.confirm_delete_multiple", {
+                count: pendingDeleteFiles.length,
+                defaultValue: `Delete ${pendingDeleteFiles.length} items?`,
+              })
+            : t("file_manager.confirm_delete", {
+                name: pendingDeleteFiles[0]?.name ?? "",
+                defaultValue: `Delete ${pendingDeleteFiles[0]?.name ?? "this item"}?`,
+              })
+        }
+        confirmLabel={t("common.delete", "Delete")}
+        cancelLabel={t("common.cancel", "Cancel")}
+        destructive
+        submitting={deleting}
+        onConfirm={() => void runPendingDelete()}
+        onCancel={() => {
+          if (!deleting) setPendingDeleteFiles([]);
         }}
       />
     </div>
