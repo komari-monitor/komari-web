@@ -461,6 +461,8 @@
     "dbUsage": "数据库占用",
     "downloadRate": "下载速率",
     "downloadTotal": "累计下载",
+    "expiredDaysAgo": "已过期 {{days}} 天",
+    "expiresToday": "今天到期",
     "expiringSoon": "即将到期",
     "globeAllRegions": "全部地区",
     "globeAria": "交互式 3D 点阵全球节点地球",

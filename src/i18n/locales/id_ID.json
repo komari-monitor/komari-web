@@ -442,6 +442,8 @@
   "dashboard": {
     "avgCpu": "CPU rata-rata",
     "daysLeft": "Sisa {{days}} hari",
+    "expiredDaysAgo": "Kedaluwarsa {{days}} hari lalu",
+    "expiresToday": "Berakhir hari ini",
     "dbUsage": "Penggunaan basis data",
     "downloadRate": "Kecepatan unduh",
     "downloadTotal": "Unduh kumulatif",

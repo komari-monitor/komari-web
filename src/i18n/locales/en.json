@@ -648,6 +648,8 @@
     "monitoringDb": "Monitoring database",
     "expiringSoon": "Expiring soon",
     "daysLeft": "{{days}} days left",
+    "expiredDaysAgo": "Expired {{days}}d ago",
+    "expiresToday": "Expires today",
     "greeting": "May every server run smoothly and everything is under control.",
     "renewed": "I've renewed",
     "renewing": "Renewing...",

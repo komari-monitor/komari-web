@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { CalendarClock } from "lucide-react";
 import { Skeletonize, skeletonText } from "@/components/ui/skeleton";
 import type { NodeBasicInfo } from "@/contexts/NodeListContext";
-import { DAY_MS, rankRowMotion } from "./utils";
+import { calendarDaysUntil } from "./expiry";
+import { rankRowMotion } from "./utils";
 
 /** 即将到期的服务器列表，每行带「我已续费」按钮 */
 export const ExpiryWidget = ({
@@ -64,9 +65,17 @@ content 层：排行条目只在「顺序/成员真的变化」时用弹簧补�
 */}
           <AnimatePresence initial={false} mode="popLayout">
           {nodes.slice(0, limit).map((node) => {
-            const daysLeft = Math.ceil(
-              (new Date(node.expired_at).getTime() - Date.now()) / DAY_MS,
-            );
+            const daysLeft = calendarDaysUntil(node.expired_at, Date.now()) ?? 0;
+            const badgeText =
+              daysLeft < 0
+                ? t("dashboard.expiredDaysAgo", "Expired {{days}}d ago", {
+                    days: Math.abs(daysLeft),
+                  })
+                : daysLeft === 0
+                  ? t("dashboard.expiresToday", "Expires today")
+                  : t("dashboard.daysLeft", "{{days}} days left", {
+                      days: daysLeft,
+                    });
             return (
               <motion.div
                 key={node.uuid}
@@ -90,9 +99,7 @@ content 层：排行条目只在「顺序/成员真的变化」时用弹簧补�
                       color={daysLeft <= 3 ? "red" : "amber"}
                       variant="soft"
                     >
-                      {t("dashboard.daysLeft", "{{days}} days left", {
-                        days: daysLeft,
-                      })}
+                      {badgeText}
                     </Badge>
                   </Flex>
                 </Flex>

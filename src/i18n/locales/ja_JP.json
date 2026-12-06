@@ -442,6 +442,8 @@
   "dashboard": {
     "avgCpu": "平均CPU",
     "daysLeft": "残り{{days}}日",
+    "expiredDaysAgo": "{{days}}日前に期限切れ",
+    "expiresToday": "本日期限",
     "dbUsage": "データベース使用量",
     "downloadRate": "ダウンロードレート",
     "downloadTotal": "累計ダウンロード",

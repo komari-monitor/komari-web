@@ -3,6 +3,7 @@ import { getRPC2Client } from "@/contexts/RPC2Context";
 import { api, ApiError } from "@/lib/http";
 import { prefetchRouteQuery, routeQuery } from "@/lib/routeData";
 import { registerRouteData } from "@/lib/routeRegistry";
+import { settingsQuery } from "./ops";
 import type {
   PingMetricStat,
   PingMetricStatsResponse,
@@ -101,4 +102,5 @@ registerRouteData("/admin/dashboard", () => {
   prefetchRouteQuery(dashboardDbSizeQuery);
   prefetchRouteQuery(dashboardPingQuery);
   prefetchRouteQuery(dashboardThemeQuery);
+  prefetchRouteQuery(settingsQuery);
 });

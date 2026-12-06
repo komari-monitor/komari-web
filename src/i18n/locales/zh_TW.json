@@ -611,6 +611,8 @@
   "dashboard": {
     "avgCpu": "平均 CPU",
     "daysLeft": "剩餘 {{days}} 天",
+    "expiredDaysAgo": "已過期 {{days}} 天",
+    "expiresToday": "今天到期",
     "dbUsage": "資料庫佔用",
     "downloadRate": "下載速率",
     "downloadTotal": "累計下載",

@@ -11,6 +11,7 @@ import {
   dashboardMetricsQuery,
   dashboardPingQuery,
 } from "@/routeQueries/dashboard";
+import { settingsQuery } from "@/routeQueries/ops";
 import type { PingMetricStat, PublicPingTask } from "@/types/metrics";
 import {
   pingMetricStatKey,
@@ -31,11 +32,11 @@ import {
 import type { PingRankItem, TopRankItem } from "./types";
 import {
   CPU_METRIC_KEYS,
-  DAY_MS,
   EXPIRING_SOON_DAYS,
   MEM_METRIC_KEYS,
   miniChartCache,
 } from "./utils";
+import { resolveExpiryLeadDays, selectExpiringNodes } from "./expiry";
 
 const EMPTY_PING_STATS: PingMetricStat[] = [];
 const EMPTY_PING_TASKS: PublicPingTask[] = [];
@@ -69,6 +70,7 @@ export const useDashboardData = ({
   const metricsResult = useRouteQuery(dashboardMetricsQuery);
   const dbResult = useRouteQuery(dashboardDbSizeQuery);
   const pingResult = useRouteQuery(dashboardPingQuery);
+  const settingsResult = useRouteQuery(settingsQuery);
   useLogError(latestResult.error, "Failed to fetch latest status:");
   useLogError(metricsResult.error, "Failed to fetch dashboard metrics:");
   useLogError(dbResult.error, "Failed to fetch database size:");
@@ -192,20 +194,25 @@ export const useDashboardData = ({
     [nodeList],
   );
 
-  const expiringNodes = useMemo(() => {
-    const deadline = nowTs + EXPIRING_SOON_DAYS * DAY_MS;
-    return (nodeList ?? [])
-      .filter((node) => {
-        if (!node.expired_at) return false;
-        if (renewedUuids.has(node.uuid)) return false;
-        const ts = new Date(node.expired_at).getTime();
-        return ts >= nowTs && ts <= deadline;
-      })
-      .sort(
-        (a, b) =>
-          new Date(a.expired_at).getTime() - new Date(b.expired_at).getTime(),
-      );
-  }, [nodeList, renewedUuids, nowTs]);
+  const expiringLeadDays = useMemo(
+    () =>
+      resolveExpiryLeadDays(
+        settingsResult.data?.expire_notification_lead_days,
+        EXPIRING_SOON_DAYS,
+      ),
+    [settingsResult.data?.expire_notification_lead_days],
+  );
+
+  const expiringNodes = useMemo(
+    () =>
+      selectExpiringNodes(
+        nodeList ?? [],
+        renewedUuids,
+        nowTs,
+        expiringLeadDays,
+      ),
+    [nodeList, renewedUuids, nowTs, expiringLeadDays],
+  );
 
   const trafficQuotaItems = useMemo(
     () => computeTrafficQuotaItems(nodeList ?? [], latest, nowTs),
