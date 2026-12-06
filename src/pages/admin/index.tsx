@@ -21,17 +21,27 @@ const Layout = () => {
     useServerList();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
-  const filteredNodes = useMemo(
-    () =>
-      Array.isArray(nodeDetail)
-        ? nodeDetail
-            .filter((node) =>
-              node.name.toLowerCase().includes(searchTerm.toLowerCase()),
-            )
-            .sort((a, b) => a.weight - b.weight)
-        : [],
-    [nodeDetail, searchTerm],
-  );
+  const filteredNodes = useMemo(() => {
+    if (!Array.isArray(nodeDetail)) return [];
+    const query = searchTerm.trim().toLowerCase();
+    return nodeDetail
+      .filter((node) => {
+        if (!query) return true;
+        return [
+          node.name,
+          node.ipv4,
+          node.ipv6,
+          node.group,
+          node.remark,
+          node.public_remark,
+          node.uuid,
+        ].some(
+          (field) =>
+            typeof field === "string" && field.toLowerCase().includes(query),
+        );
+      })
+      .sort((a, b) => a.weight - b.weight);
+  }, [nodeDetail, searchTerm]);
 
   if (error) return <div>{error}</div>;
 

@@ -227,7 +227,7 @@
       "nodeList": "ノードリスト",
       "price": "価格",
       "priceTips": "0は表示しない、-1は無料を示す",
-      "searchByName": "サーバーを検索",
+      "searchByName": "名前・IP・グループで検索",
       "serviceName": "サービス名",
       "serviceName_placeholder": "サービス名、空の場合はデフォルト名（komari-agent）を使用",
       "setToLongTerm": "長期に設定",

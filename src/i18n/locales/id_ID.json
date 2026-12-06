@@ -227,7 +227,7 @@
       "nodeList": "Daftar Node",
       "price": "Harga",
       "priceTips": "0 tidak ditampilkan, -1 berarti gratis",
-      "searchByName": "Cari server",
+      "searchByName": "Cari nama, IP, atau grup",
       "serviceName": "Nama Layanan",
       "serviceName_placeholder": "Nama layanan, biarkan kosong untuk menggunakan nama default (komari-agent)",
       "setToLongTerm": "Atur ke Jangka Panjang",

@@ -148,7 +148,7 @@
       "nodeList": "节点列表",
       "price": "价格",
       "priceTips": "0不显示，-1表示免费",
-      "searchByName": "查找服务器",
+      "searchByName": "搜索名称、IP 或分组",
       "serviceName": "服务名称",
       "serviceName_placeholder": "服务名称，为空则使用默认名称(komari-agent)",
       "setToLongTerm": "设置为长期",

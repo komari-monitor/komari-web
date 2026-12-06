@@ -396,7 +396,7 @@
       "nodeList": "節點列表",
       "price": "價格",
       "priceTips": "0不顯示，-1表示免費",
-      "searchByName": "查詢伺服器",
+      "searchByName": "搜尋名稱、IP 或分組",
       "serviceName": "服務名稱",
       "serviceName_placeholder": "服務名稱，為空則使用預設名稱(komari-agent)",
       "setToLongTerm": "設定為長期",

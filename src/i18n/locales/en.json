@@ -396,7 +396,7 @@
       "nodeList": "Node list",
       "price": "Price",
       "priceTips": "0 is not displayed, -1 means free",
-      "searchByName": "Find the server",
+      "searchByName": "Search name, IP, or group",
       "serviceName": "Service name",
       "serviceName_placeholder": "Service name, leave empty to use the default name (komari-agent)",
       "setToLongTerm": "Set to Long term",
