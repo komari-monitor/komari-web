@@ -7,7 +7,7 @@ import {
   SegmentedControl,
   Text,
 } from "@radix-ui/themes";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, Download, Info, RefreshCw } from "lucide-react";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { GapCollapse, SettingCard } from "@/components/admin/SettingCard";
@@ -32,7 +32,11 @@ import {
   summaryErrorMessage,
 } from "./pprof/api";
 import { useRouteQuery } from "@/lib/routeData";
-import { fetchPprofPreviewText, pprofSummaryQuery } from "@/routeQueries/system";
+import {
+  fetchPprofPreviewText,
+  pprofSummaryQuery,
+  type PprofPreviewResult,
+} from "@/routeQueries/system";
 import { MetricValue, OverviewMetric } from "./pprof/OverviewMetric";
 import ProfileRow from "./pprof/ProfileRow";
 
@@ -63,13 +67,14 @@ export default function PprofPage() {
   const summaryError = summaryLoading ? null : parsed.error;
 
   // 只有概要通过校验且带堆预览地址时才读堆预览
-  const hasHeapPreview = Boolean(
-    summary?.profiles.find((profile) => profile.name === "heap")?.preview,
-  );
+  const heapProfile = summary?.profiles.find((profile) => profile.name === "heap") ?? null;
+  const hasHeapPreview = Boolean(heapProfile?.preview);
   const heapResult = useRouteQuery(
     hasHeapPreview ? (summaryResult.data?.heapPreview ?? null) : null,
   );
-  const heapPreview = hasHeapPreview && !heapResult.error ? (heapResult.data ?? null) : null;
+  const heapPreviewResult = hasHeapPreview && !heapResult.error ? (heapResult.data ?? null) : null;
+  const heapPreview = heapPreviewResult?.text ?? null;
+  const heapPreviewTruncated = Boolean(heapPreviewResult?.truncated);
   const heapPreviewLoading = hasHeapPreview && heapResult.loading;
   const heapPreviewError =
     hasHeapPreview && heapResult.error
@@ -85,7 +90,7 @@ export default function PprofPage() {
   }
 
   const readProfilePreview = React.useCallback(
-    async (profile: PprofProfile): Promise<string> => {
+    async (profile: PprofProfile): Promise<PprofPreviewResult> => {
       if (!profile.preview) {
         throw new Error(t("pprof.preview_unavailable"));
       }
@@ -127,16 +132,25 @@ export default function PprofPage() {
   };
 
   const previewProfile = async (profile: PprofProfile) => {
-    if (profile.name === "heap" && heapPreview !== null) {
+    if (profile.name === "heap" && heapPreviewResult !== null) {
       setActionError(null);
-      setPreview({ profile, text: heapPreview });
+      setPreview({
+        profile,
+        text: heapPreviewResult.text,
+        truncated: heapPreviewResult.truncated,
+      });
       return;
     }
 
     setActiveAction(`${profile.name}:preview`);
     setActionError(null);
     try {
-      setPreview({ profile, text: await readProfilePreview(profile) });
+      const result = await readProfilePreview(profile);
+      setPreview({
+        profile,
+        text: result.text,
+        truncated: result.truncated,
+      });
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -249,6 +263,30 @@ export default function PprofPage() {
           <AnimatePresence mode="popLayout" initial={false}>
             {heapPreviewLoading || firstLoading || heapPreview !== null ? (
               <PresenceBox key="preview" className="w-full">
+                <GapCollapse show={heapPreviewTruncated && !heapPreviewLoading}>
+                  <div className="pb-2">
+                    <Callout.Root color="blue" variant="soft" size="1">
+                      <Callout.Icon>
+                        <Info size={16} />
+                      </Callout.Icon>
+                      <Flex align="center" justify="between" gap="3" wrap="wrap" className="w-full">
+                        <Callout.Text>{t("pprof.preview_truncated_notice")}</Callout.Text>
+                        {heapProfile ? (
+                          <Button
+                            type="button"
+                            size="1"
+                            variant="soft"
+                            disabled={busy}
+                            onClick={() => void downloadProfile(heapProfile)}
+                          >
+                            <Download size={13} />
+                            {t("pprof.download_full")}
+                          </Button>
+                        ) : null}
+                      </Flex>
+                    </Callout.Root>
+                  </div>
+                </GapCollapse>
                 <Skeletonize loading={heapPreviewLoading || summaryLoading}>
                   <pre className="max-h-[32vh] w-full overflow-auto rounded-md border border-[var(--gray-a5)] p-3 text-xs">
                     {heapPreview ?? HEAP_PREVIEW_PLACEHOLDER}
@@ -346,10 +384,31 @@ export default function PprofPage() {
           <Dialog.Description size="2">
             {t("pprof.preview_description")}
           </Dialog.Description>
+          {preview?.truncated ? (
+            <Callout.Root color="blue" variant="soft" size="1" mt="3">
+              <Callout.Icon>
+                <Info size={16} />
+              </Callout.Icon>
+              <Callout.Text>{t("pprof.preview_truncated_notice")}</Callout.Text>
+            </Callout.Root>
+          ) : null}
             <pre className="mt-km-block max-h-[65vh] overflow-auto rounded-md border border-[var(--gray-a5)] p-3 text-xs">
               {preview?.text}
             </pre>
           <Flex gap="2" justify="end" mt="5">
+            {preview?.truncated ? (
+              <Button
+                type="button"
+                variant="soft"
+                disabled={busy}
+                onClick={() => {
+                  if (preview) void downloadProfile(preview.profile);
+                }}
+              >
+                <Download size={15} />
+                {t("pprof.download_full")}
+              </Button>
+            ) : null}
             <Dialog.Close>
               <Button variant="soft" color="gray">
                 {t("common.close")}

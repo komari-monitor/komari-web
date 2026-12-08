@@ -43,7 +43,6 @@
       "low_recovery_warning": "可用恢復碼僅剩 {{remaining}} 個，建議盡快重新產生新的恢復碼。",
       "manual_key_label": "或手動輸入金鑰",
       "method_totp": "TOTP 驗證器",
-      "print": "列印",
       "recovery_codes_desc": "當您無法使用驗證器應用程式時，可使用以下一次性恢復碼登入或停用雙重身份驗證。",
       "recovery_codes_once_warning": "恢復碼僅在此處顯示一次，每個恢復碼僅可使用一次。請立即下載或複製並妥善保管。",
       "recovery_codes_regenerated": "恢復碼已重新產生",
@@ -1362,6 +1361,7 @@
   "pprof": {
     "capture_duration": "CPU 與 trace 擷取時長",
     "download": "下載",
+    "download_full": "下載完整 .pprof",
     "duration_option": "{{seconds}} 秒",
     "goroutines": "Goroutine 數量",
     "heap_alloc": "已配置堆積記憶體",
@@ -1373,6 +1373,7 @@
     "loading": "正在擷取...",
     "preview_description": "所選 Go 執行期效能資料的文字輸出。",
     "preview_title": "{{profile}} 效能資料",
+    "preview_truncated_notice": "完整效能資料體積較大，目前僅顯示執行階段統計與前 30 筆主要呼叫堆疊摘要。",
     "preview_unavailable": "此執行期效能資料不提供文字預覽。",
     "profiles": {
       "allocs": {

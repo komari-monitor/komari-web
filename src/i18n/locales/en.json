@@ -43,7 +43,6 @@
       "low_recovery_warning": "Only {{remaining}} recovery code(s) left. Regenerate a new set soon.",
       "manual_key_label": "Or enter setup key manually",
       "method_totp": "TOTP Authenticator",
-      "print": "Print",
       "recovery_codes_desc": "Use these single-use codes to sign in or disable 2FA if you lose access to your authenticator app.",
       "recovery_codes_once_warning": "These recovery codes are shown only once and each code can only be used once. Save or download them now.",
       "recovery_codes_regenerated": "Recovery codes regenerated",
@@ -1362,6 +1361,7 @@
   "pprof": {
     "capture_duration": "CPU and trace capture duration",
     "download": "Download",
+    "download_full": "Download full .pprof",
     "duration_option": "{{seconds}} s",
     "goroutines": "Goroutines",
     "heap_alloc": "Heap allocated",
@@ -1373,6 +1373,7 @@
     "loading": "Collecting...",
     "preview_description": "Text output from the selected Go runtime profile.",
     "preview_title": "{{profile}} profile",
+    "preview_truncated_notice": "Full profile exceeds preview limit; showing runtime stats and top 30 call-stack entries.",
     "preview_unavailable": "This runtime profile does not provide a text preview.",
     "profiles": {
       "allocs": {

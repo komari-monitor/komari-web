@@ -43,7 +43,6 @@
       "low_recovery_warning": "可用恢复码仅剩 {{remaining}} 个，建议尽快重新生成新的恢复码。",
       "manual_key_label": "或手动输入密钥",
       "method_totp": "TOTP 验证器",
-      "print": "打印",
       "recovery_codes_desc": "当您无法访问身份验证器应用时，可使用以下一次性恢复码登录或关闭双因素认证。",
       "recovery_codes_once_warning": "恢复码仅在此处显示一次，每个恢复码仅可使用一次。请立即下载或复制并妥善保管。",
       "recovery_codes_regenerated": "恢复码已重新生成",
@@ -1362,6 +1361,7 @@
   "pprof": {
     "capture_duration": "CPU 与 trace 采集时长",
     "download": "下载",
+    "download_full": "下载完整 .pprof",
     "duration_option": "{{seconds}} 秒",
     "goroutines": "Goroutine 数量",
     "heap_alloc": "已分配堆内存",
@@ -1373,6 +1373,7 @@
     "loading": "采集中...",
     "preview_description": "所选 Go 运行时性能数据的文本输出。",
     "preview_title": "{{profile}} 性能数据",
+    "preview_truncated_notice": "完整性能数据体积较大，当前展示运行时统计及前 30 条主要调用栈摘要。",
     "preview_unavailable": "此运行时性能数据不提供文本预览。",
     "profiles": {
       "allocs": {

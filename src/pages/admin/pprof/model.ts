@@ -49,6 +49,7 @@ export type PprofSummary = z.infer<typeof pprofSummarySchema>;
 export type PprofPreview = {
   profile: PprofProfile;
   text: string;
+  truncated: boolean;
 };
 
 export function captureDurations(summary: PprofSummary): number[] {

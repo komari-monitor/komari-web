@@ -48,8 +48,14 @@ export async function readPprofServerMessage(response: Response): Promise<string
   return undefined;
 }
 
-/** 读取一份诊断预览文本 */
-export async function fetchPprofPreviewText(url: string): Promise<string> {
+/** 诊断预览文本结果 */
+export type PprofPreviewResult = {
+  text: string;
+  truncated: boolean;
+};
+
+/** 读取一份诊断预览文本（超出阈值时服务端返回带 X-Pprof-Truncated: true 的摘要） */
+export async function fetchPprofPreviewText(url: string): Promise<PprofPreviewResult> {
   const response = await fetch(url, {
     cache: "no-store",
     credentials: "same-origin",
@@ -58,13 +64,16 @@ export async function fetchPprofPreviewText(url: string): Promise<string> {
   if (!response.ok) {
     throw new PprofRequestError(response.status, await readPprofServerMessage(response));
   }
-  return response.text();
+  return {
+    text: await response.text(),
+    truncated: response.headers.get("X-Pprof-Truncated") === "true",
+  };
 }
 
 /** 概要请求的结果：原始响应体（页面负责校验结构、生成提示文字）+ 本次概要对应的堆预览请求 */
 export type PprofSummaryResult = {
   payload: unknown;
-  heapPreview: RouteQuery<string> | null;
+  heapPreview: RouteQuery<PprofPreviewResult> | null;
 };
 
 /** 从未校验的概要里找出堆预览地址；结构不对就当没有（页面校验失败时也不会显示堆预览） */
@@ -89,7 +98,7 @@ export const pprofSummaryQuery = routeQuery<PprofSummaryResult>("system/pprof/su
     expectSuccess: false,
   });
   const url = heapPreviewURL(payload);
-  let heapPreview: RouteQuery<string> | null = null;
+  let heapPreview: RouteQuery<PprofPreviewResult> | null = null;
   if (url) {
     pprofSummarySeq += 1;
     heapPreview = routeQuery(`system/pprof/heap/${pprofSummarySeq}`, () => fetchPprofPreviewText(url));

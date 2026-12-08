@@ -43,7 +43,6 @@
       "low_recovery_warning": "Hanya tersisa {{remaining}} kode pemulihan. Segera buat ulang kode baru.",
       "manual_key_label": "Atau masukkan kunci penyiapan secara manual",
       "method_totp": "Autentikator TOTP",
-      "print": "Cetak",
       "recovery_codes_desc": "Gunakan kode sekali pakai ini untuk masuk atau menonaktifkan 2FA jika Anda kehilangan akses ke aplikasi autentikator.",
       "recovery_codes_once_warning": "Kode pemulihan ini hanya ditampilkan sekali dan masing-masing hanya dapat digunakan satu kali. Simpan atau unduh sekarang.",
       "recovery_codes_regenerated": "Kode pemulihan dibuat ulang",
@@ -1362,6 +1361,7 @@
   "pprof": {
     "capture_duration": "Durasi pengambilan CPU dan trace",
     "download": "Unduh",
+    "download_full": "Unduh .pprof lengkap",
     "duration_option": "{{seconds}} dtk",
     "goroutines": "Jumlah goroutine",
     "heap_alloc": "Heap dialokasikan",
@@ -1373,6 +1373,7 @@
     "loading": "Mengumpulkan...",
     "preview_description": "Keluaran teks dari profil runtime Go yang dipilih.",
     "preview_title": "Profil {{profile}}",
+    "preview_truncated_notice": "Profil lengkap melebihi batas pratinjau; menampilkan ringkasan runtime dan 30 entri teratas.",
     "preview_unavailable": "Profil runtime ini tidak menyediakan pratinjau teks.",
     "profiles": {
       "allocs": {

@@ -2,7 +2,7 @@ import React from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { Button, Callout, Checkbox, Flex, Text } from "@radix-ui/themes";
-import { AlertTriangle, Check, Copy, Download, Printer } from "lucide-react";
+import { AlertTriangle, Check, Copy, Download } from "lucide-react";
 import { motion } from "motion/react";
 import { StaggeredItem, StaggeredList, TogglePop } from "@/components/motion";
 import { MotionButton } from "@/components/ui/motion-radix";
@@ -79,40 +79,6 @@ export default function RecoveryCodesPanel({
     URL.revokeObjectURL(url);
   };
 
-  const handlePrint = () => {
-    const win = window.open("", "_blank", "width=560,height=680");
-    if (!win) {
-      window.print();
-      return;
-    }
-    const doc = win.document;
-    const style = doc.createElement("style");
-    style.textContent =
-      "body{font-family:system-ui,-apple-system,sans-serif;padding:32px;color:#111}h1{font-size:18px;margin-bottom:8px}p{font-size:13px;color:#444}ul{list-style:none;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:20px}li{font-family:monospace;font-size:15px;padding:8px 12px;border:1px solid #ddd;border-radius:6px}";
-    doc.head.appendChild(style);
-    const title = doc.createElement("h1");
-    title.textContent = `${issuer} — ${t("account.two_factor.recovery_codes_title")}`;
-    const meta = doc.createElement("p");
-    meta.textContent = [
-      accountName ? `${t("login.username")}: ${accountName}` : "",
-      new Date().toLocaleString(),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const warn = doc.createElement("p");
-    warn.textContent = t("account.two_factor.recovery_codes_once_warning");
-    const list = doc.createElement("ul");
-    codes.forEach((code, idx) => {
-      const li = doc.createElement("li");
-      li.textContent = `${String(idx + 1).padStart(2, "0")}. ${code}`;
-      list.appendChild(li);
-    });
-    doc.body.append(title, meta, warn, list);
-    win.focus();
-    win.print();
-    win.close();
-  };
-
   return (
     <Flex direction="column" gap="4">
       <Callout.Root color="amber" size="1">
@@ -177,16 +143,6 @@ export default function RecoveryCodesPanel({
         >
           <Download size={14} />
           {t("account.two_factor.download_txt")}
-        </MotionButton>
-        <MotionButton
-          type="button"
-          variant="soft"
-          whileTap={CONTROL_MOTION.tap}
-          transition={CONTROL_MOTION.transition}
-          onClick={handlePrint}
-        >
-          <Printer size={14} />
-          {t("account.two_factor.print")}
         </MotionButton>
       </Flex>
 

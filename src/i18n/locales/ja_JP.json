@@ -43,7 +43,6 @@
       "low_recovery_warning": "残りのリカバリーコードは {{remaining}} 個です。新しいコードを再生成することをおすすめします。",
       "manual_key_label": "またはセットアップキーを手動入力",
       "method_totp": "TOTP 認証アプリ",
-      "print": "印刷",
       "recovery_codes_desc": "認証アプリにアクセスできない場合、以下の使い捨てコードを使用してログインまたは 2FA の無効化を行えます。",
       "recovery_codes_once_warning": "これらのリカバリーコードは一度だけ表示され、各コードは1回のみ使用可能です。今すぐ保存またはダウンロードしてください。",
       "recovery_codes_regenerated": "リカバリーコードを再生成しました",
@@ -1362,6 +1361,7 @@
   "pprof": {
     "capture_duration": "CPU とトレースの取得時間",
     "download": "ダウンロード",
+    "download_full": "完全な .pprof をダウンロード",
     "duration_option": "{{seconds}} 秒",
     "goroutines": "ゴルーチン数",
     "heap_alloc": "割り当て済みヒープ",
@@ -1373,6 +1373,7 @@
     "loading": "収集中...",
     "preview_description": "選択した Go ランタイムプロファイルのテキスト出力です。",
     "preview_title": "{{profile}} プロファイル",
+    "preview_truncated_notice": "プロファイルが大きいため、ランタイム統計と上位 30 件のスタックサマリーを表示しています。",
     "preview_unavailable": "このランタイムプロファイルにはテキストプレビューがありません。",
     "profiles": {
       "allocs": {
