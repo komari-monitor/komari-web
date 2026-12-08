@@ -1947,6 +1947,7 @@
     "close_to_left": "Left",
     "close_to_right": "Right",
     "color_tab": "Change tab color",
+    "copy_failed": "Could not copy. Try the browser's copy shortcut.",
     "default_color": "Default Color",
     "disconnect": "Disconnected",
     "duplicate_tab": "Duplicate tab",

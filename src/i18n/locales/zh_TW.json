@@ -1947,6 +1947,7 @@
     "close_to_left": "左側",
     "close_to_right": "右側",
     "color_tab": "變更分頁顏色",
+    "copy_failed": "複製失敗，請嘗試瀏覽器的複製快捷鍵。",
     "default_color": "預設顏色",
     "disconnect": "連線已斷開",
     "duplicate_tab": "複製分頁",

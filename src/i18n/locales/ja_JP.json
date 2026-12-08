@@ -1947,6 +1947,7 @@
     "close_to_left": "左側",
     "close_to_right": "右側",
     "color_tab": "タブの色を変更",
+    "copy_failed": "コピーできませんでした。ブラウザーのコピーショートカットをお試しください。",
     "default_color": "デフォルトの色",
     "disconnect": "接続が切断されました",
     "duplicate_tab": "タブを複製",

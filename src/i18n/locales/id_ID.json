@@ -1947,6 +1947,7 @@
     "close_to_left": "Kiri",
     "close_to_right": "Kanan",
     "color_tab": "Ubah Warna Tab",
+    "copy_failed": "Tidak dapat menyalin. Coba gunakan pintasan salin browser.",
     "default_color": "Warna Standar",
     "disconnect": "Terputus",
     "duplicate_tab": "Duplikat Tab",
