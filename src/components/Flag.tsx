@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Box } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
+import { resolveAssetPath } from "@/utils/assetPath";
 import { resolveCountryCode } from "@/utils/regionCode";
 
 interface FlagProps {
@@ -12,7 +13,7 @@ const Flag = React.memo(({ flag, size }: FlagProps) => {
   const resolvedFlagFileName = resolveCountryCode(flag);
 
   // 构建本地图片路径
-  const imgSrc = `/assets/flags/${resolvedFlagFileName}.svg`;
+  const imgSrc = resolveAssetPath(`assets/flags/${resolvedFlagFileName}.svg`);
   // 构建 alt 文本和 aria-label
   const { t } = useTranslation();
   const altText = t("common.region_flag_alt", { name: resolvedFlagFileName });

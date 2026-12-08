@@ -1,4 +1,5 @@
 import { Flex, Text } from "@radix-ui/themes";
+import { resolveAssetPath } from "@/utils/assetPath";
 
 import ColorSwitch from "./ColorSwitch";
 import LanguageSwitch from "./Language";
@@ -9,7 +10,7 @@ export default function GuideHeader() {
     <Flex justify="between" align="center" gap="4" className="km-guide-header w-full">
       <Flex align="center" gap="2">
         <img
-          src="/assets/pwa-icon.webp"
+          src={resolveAssetPath("assets/pwa-icon.webp")}
           alt="Komari"
           className="size-9 object-contain"
         />
