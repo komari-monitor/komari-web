@@ -99,10 +99,18 @@ export const api = {
     requestJson<T>(url, { ...options, method: "GET" }),
   post: <T = unknown>(url: string, json?: unknown, options?: RequestOptions) =>
     requestJson<T>(url, { ...options, method: "POST", json: json ?? undefined }),
+  patch: <T = unknown>(url: string, json?: unknown, options?: RequestOptions) =>
+    requestJson<T>(url, { ...options, method: "PATCH", json: json ?? undefined }),
+  delete: <T = unknown>(url: string, options?: RequestOptions) =>
+    requestJson<T>(url, { ...options, method: "DELETE" }),
   getData: <T = unknown>(url: string, options?: RequestOptions) =>
     requestData<T>(url, { ...options, method: "GET" }),
   postData: <T = unknown>(url: string, json?: unknown, options?: RequestOptions) =>
     requestData<T>(url, { ...options, method: "POST", json: json ?? undefined }),
+  patchData: <T = unknown>(url: string, json?: unknown, options?: RequestOptions) =>
+    requestData<T>(url, { ...options, method: "PATCH", json: json ?? undefined }),
+  deleteData: <T = unknown>(url: string, options?: RequestOptions) =>
+    requestData<T>(url, { ...options, method: "DELETE" }),
 };
 
 /**

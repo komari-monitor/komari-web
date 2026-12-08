@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { ApiError, api, serverMessage } from "@/lib/http";
 
 type UseLoginOptions = {
@@ -9,10 +10,18 @@ type UseLoginOptions = {
   requestFailedKey?: string;
 };
 
+type LoginResponse = {
+  status?: string;
+  message?: string;
+  data?: {
+    recovery_code_used?: boolean;
+    recovery_codes_remaining?: number;
+  };
+};
+
 /**
  * 用户名 / 密码 / 2FA 登录表单的状态与 /api/login 提交。
- * 登录页（/admin/login）和受限页面的登录对话框共用。
- * 服务器返回「2FA code is required」时打开 2FA 字段。
+ * 服务器返回 requires_2fa 时切换到 2FA 验证步骤（不展示报错文案），支持动态码与恢复码切换。
  */
 export function useLogin({
   onSuccess,
@@ -23,33 +32,75 @@ export function useLogin({
   const [password, setPassword] = useState("");
   const [twoFactor, setTwoFactor] = useState("");
   const [requireTwoFactor, setRequireTwoFactor] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [error, setError] = useState("");
+  const [errorSeq, setErrorSeq] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  const login = async () => {
+  const setRecoveryMode = (useRecovery: boolean) => {
+    setUseRecoveryCode(useRecovery);
+    setTwoFactor("");
+    setError("");
+  };
+
+  const toggleRecoveryCode = () => {
+    setRecoveryMode(!useRecoveryCode);
+  };
+
+  const goBackToCredentials = () => {
+    setRequireTwoFactor(false);
+    setUseRecoveryCode(false);
+    setTwoFactor("");
+    setError("");
+  };
+
+  const login = async (overrideCode?: string) => {
     setBusy(true);
     setError("");
+    const submittedCode = (overrideCode ?? twoFactor).trim();
     try {
+      let result: LoginResponse | undefined;
       try {
+        const twoFaField = submittedCode
+          ? useRecoveryCode
+            ? { recovery_code: submittedCode }
+            : { "2fa_code": submittedCode }
+          : {};
         // 登录接口只看 HTTP 状态，不检查响应体的 status 字段
-        await api.post(
+        result = await api.post<LoginResponse>(
           "/api/login",
           {
             username,
             password,
-            ...(twoFactor ? { "2fa_code": twoFactor } : {}),
+            ...twoFaField,
           },
           { expectSuccess: false },
         );
       } catch (requestError) {
         if (requestError instanceof ApiError) {
           const message = serverMessage(requestError);
-          if (message === "2FA code is required") {
+          const body = requestError.body as { requires_2fa?: boolean } | null;
+          const needsTwoFactor =
+            Boolean(body?.requires_2fa) || message === "2FA code is required";
+          if (needsTwoFactor && !requireTwoFactor) {
+            setRequireTwoFactor(true);
+            setError("");
+            return;
+          }
+          if (needsTwoFactor) {
             setRequireTwoFactor(true);
           }
           throw new Error(message || `HTTP ${requestError.status}`);
         }
         throw requestError;
+      }
+
+      if (result?.data?.recovery_code_used) {
+        toast.warning(
+          t("login.recovery_code_used_warning", {
+            count: result.data.recovery_codes_remaining ?? 0,
+          }),
+        );
       }
       await onSuccess();
     } catch (loginError) {
@@ -58,6 +109,7 @@ export function useLogin({
           ? loginError.message
           : t(requestFailedKey),
       );
+      setErrorSeq((s) => s + 1);
     } finally {
       setBusy(false);
     }
@@ -71,7 +123,12 @@ export function useLogin({
     twoFactor,
     setTwoFactor,
     requireTwoFactor,
+    useRecoveryCode,
+    setRecoveryMode,
+    toggleRecoveryCode,
+    goBackToCredentials,
     error,
+    errorSeq,
     busy,
     login,
   };

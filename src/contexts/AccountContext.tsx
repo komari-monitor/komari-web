@@ -1,5 +1,6 @@
 import React from "react";
 import { ApiError, api } from "@/lib/http";
+import { syncStepUpExpiry } from "@/components/auth/stepUpStore";
 
 // 账户数据类型
 type Account = {
@@ -9,6 +10,8 @@ type Account = {
   username: string;
   uuid: string;
   "2fa_enabled": boolean;
+  "2fa_enabled_at"?: string;
+  step_up_expires_at?: string;
 };
 
 // Context
@@ -36,6 +39,7 @@ export const AccountProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const data = await api
             .get<Account>("/api/me")
             .catch((e) => { throw e instanceof ApiError ? new Error("Failed to fetch account data") : e; });
+        syncStepUpExpiry(data?.step_up_expires_at ?? null);
         setAccount(data);
         } catch (err) {
         setError(err as Error);

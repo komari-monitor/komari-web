@@ -130,6 +130,10 @@ export const routes: RouteObject[] = [
         ...page(() => import("./pages/admin/sessions")),
       },
       {
+        path: "api-keys",
+        ...page(() => import("./pages/admin/apiKeys")),
+      },
+      {
         path: "account",
         ...page(() => import("./pages/admin/account")),
       },

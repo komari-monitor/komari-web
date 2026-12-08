@@ -1,6 +1,7 @@
 import React from "react";
 import { useRouteQuery } from "@/lib/routeData";
 import { accountQuery, type AccountInfo } from "@/routeQueries/settings";
+import { syncStepUpExpiry } from "@/components/auth/stepUpStore";
 
 /**
  * 账户页自己的账户数据（接口与 @/contexts/AccountContext 相同：account / loading / error / refresh）。
@@ -20,6 +21,11 @@ const AccountPageContext = React.createContext<AccountPageContextType | undefine
 export function AccountPageProvider({ children }: { children: React.ReactNode }) {
   const result = useRouteQuery(accountQuery);
   const { reload } = result;
+  React.useEffect(() => {
+    if (result.data) {
+      syncStepUpExpiry(result.data.step_up_expires_at ?? null);
+    }
+  }, [result.data]);
   const value = React.useMemo<AccountPageContextType>(
     () => ({
       account: result.data ?? null,

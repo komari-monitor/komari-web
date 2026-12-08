@@ -1,4 +1,5 @@
 import {
+  SettingCardButton,
   SettingCardLabel,
   SettingCardSelect,
   SettingCardsLoading,
@@ -6,6 +7,7 @@ import {
 } from "@/components/admin/SettingCard";
 import { Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { Skeletonize } from "@/components/ui/skeleton";
 import { AutoHeight } from "@/components/motion";
 import React from "react";
@@ -20,11 +22,11 @@ import {
   settingsErrorText,
   settingsQuery,
 } from "@/routeQueries/settings";
-import { ApiKeyCard } from "./shared/ApiKeyCard";
 import { saveSettings, serverError } from "./shared/request";
 
 export default function SignOnSettings() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   // 页面切换时设置、provider 列表、当前 provider 的字段值都已由 routePreload 提前请求（见 routeQueries/settings）
   const settingsResult = useRouteQuery(settingsQuery);
   const settings = settingsResult.data ?? DEFAULT_SETTINGS;
@@ -148,24 +150,16 @@ export default function SignOnSettings() {
         </Skeletonize>
       </AutoHeight>
       <SettingCardLabel>API</SettingCardLabel>
-      {/* 原来 ApiCard 自己再调一次 useSettings（重复请求设置）；改为用本页已取到的设置 */}
-      <ApiCard apiKey={settings.api_key} />
+      <SettingCardButton
+        title={t("settings.api.title")}
+        description={t("settings.api.migrated_description")}
+        variant="soft"
+        autoDisabled={false}
+        onClick={() => navigate("/admin/api-keys")}
+      >
+        {t("settings.api.manage_button")}
+      </SettingCardButton>
       </SettingCardsLoading>
     </div>
   );
 }
-
-const ApiCard = ({ apiKey }: { apiKey: string | undefined }) => {
-  const { t } = useTranslation();
-
-  return (
-    <ApiKeyCard
-      settingKey="api_key"
-      savedValue={apiKey}
-      title={t("settings.api.title")}
-      description={t("settings.api.description")}
-      prefix="komari-"
-      length={32}
-    />
-  );
-};

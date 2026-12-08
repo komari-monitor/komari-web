@@ -8,7 +8,7 @@ import type { ExecResponse, TaskResultResponse } from "./types";
 export async function execTask(payload: {
     command: string;
     clients: string[];
-    "2fa_code": string;
+    "2fa_code"?: string;
 }): Promise<ExecResponse> {
     try {
         return await api.post<ExecResponse>("/api/admin/task/exec", payload, { expectSuccess: false });

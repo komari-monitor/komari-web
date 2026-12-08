@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type KeyboardEvent } from "react";
+import { useState, useRef, useEffect, useCallback, type KeyboardEvent } from "react";
 import Loading from "@/components/loading";
 import { NodeDetailsProvider, useNodeDetails } from "@/contexts/NodeDetailsContext";
 import { useTranslation } from "react-i18next";
@@ -7,15 +7,22 @@ import {
     Card,
     Flex,
     Text,
-    TextField
 } from "@radix-ui/themes";
 import { Play } from "lucide-react";
 import { toast } from "sonner";
 import NodeSelector from "@/components/NodeSelector";
 import { SettingCardCollapse } from "@/components/admin/SettingCard";
-import { AnimatePresence, motion } from "motion/react";
-import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
+import { AnimatePresence } from "motion/react";
 import { AutoHeight, Collapse, PresenceBox } from "@/components/motion";
+import {
+    StepUpStatusPill,
+    StepUpVerifyDialog,
+} from "@/components/auth/TwoFactorStepUp";
+import {
+    clearStepUpExpiry,
+    syncStepUpExpiry,
+    useStepUpState,
+} from "@/components/auth/stepUpStore";
 import PageHeader from "@/components/PageHeader";
 import { useRouteQuery } from "@/lib/routeData";
 import { execMeQuery } from "@/routeQueries/system";
@@ -43,14 +50,14 @@ const ExecContent = () => {
     const [results, setResults] = useState<TaskResult[]>([]);
     const [taskId, setTaskId] = useState<string | null>(null);
     const [polling, setPolling] = useState(false);
-    const [twoFaCode, setTwoFaCode] = useState("");
+    const [verifyDialogOpen, setVerifyDialogOpen] = useState(false);
 
     // 使用 useRef 来保存轮询相关的引用
     const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const pollingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // 清理轮询的函数
-    const clearPolling = () => {
+    const clearPolling = useCallback(() => {
         if (pollingIntervalRef.current) {
             clearInterval(pollingIntervalRef.current);
             pollingIntervalRef.current = null;
@@ -60,21 +67,28 @@ const ExecContent = () => {
             pollingTimeoutRef.current = null;
         }
         setPolling(false);
-    };
+    }, []);
 
     // 组件卸载时清理轮询
     useEffect(() => {
         return () => {
             clearPolling();
         };
-    }, []);
+    }, [clearPolling]);
 
-    // 是否需要 2FA：切换页面时已由 routePreload 提前请求；请求失败按未开启处理
+    // 是否需要 2FA 与当前会话 Step-Up 状态
     const me = useRouteQuery(execMeQuery);
     const twoFaEnabled = !me.error && Boolean(me.data?.["2fa_enabled"]);
+    const stepUp = useStepUpState();
+
+    useEffect(() => {
+        if (me.data?.step_up_expires_at) {
+            syncStepUpExpiry(me.data.step_up_expires_at);
+        }
+    }, [me.data?.step_up_expires_at]);
 
     // 轮询任务结果
-    const pollTaskResult = async (taskId: string) => {
+    const pollTaskResult = useCallback(async (taskId: string) => {
         try {
             const data = await fetchTaskResult(taskId);
             let taskResults: TaskResult[] | undefined;
@@ -100,21 +114,21 @@ const ExecContent = () => {
             console.error("轮询任务结果失败:", err);
             clearPolling();
         }
-    };
+    }, [clearPolling, t]);
 
     // 开始轮询
-    const startPolling = (taskId: string) => {
+    const startPolling = useCallback((taskId: string) => {
         // 先清理之前的轮询
         clearPolling();
 
         setPolling(true);
 
         // 首次立即执行
-        pollTaskResult(taskId);
+        void pollTaskResult(taskId);
 
         // 设置定时轮询
         pollingIntervalRef.current = setInterval(() => {
-            pollTaskResult(taskId);
+            void pollTaskResult(taskId);
         }, 2000);
 
         // 60秒后停止轮询并设置为超时状态
@@ -130,24 +144,9 @@ const ExecContent = () => {
             clearPolling();
             toast.warning(t("exec.pollingTimeout", "任务执行超时"));
         }, 60000);
-    };
+    }, [clearPolling, pollTaskResult, t]);
 
-    const executeCommand = async () => {
-        if (!command.trim()) {
-            toast.error(t("exec.errors.emptyCommand"));
-            return;
-        }
-
-        if (selectedNodes.length === 0) {
-            toast.error(t("exec.errors.noNodes"));
-            return;
-        }
-
-        if (twoFaEnabled && !twoFaCode.trim()) {
-            toast.error(t("account.otp_empty_error"));
-            return;
-        }
-
+    const runExecRequest = useCallback(async () => {
         // 清理之前的轮询
         clearPolling();
 
@@ -160,28 +159,49 @@ const ExecContent = () => {
                 // Remote exec treats whitespace as script content, so preserve the user's exact input.
                 command,
                 clients: selectedNodes,
-                "2fa_code": twoFaCode,
             });
 
             if (data.success && data.task_id) {
                 setTaskId(data.task_id);
-                setTwoFaCode("");
                 toast.success(t("exec.taskStarted"));
                 startPolling(data.task_id);
             } else if (data.status === "success" && data.data?.task_id) {
                 setTaskId(data.data.task_id);
-                setTwoFaCode("");
                 toast.success(t("exec.taskStarted"));
                 startPolling(data.data.task_id);
             } else {
                 throw new Error(data.message);
             }
         } catch (err) {
-            const errorMessage = err instanceof Error ? err.message : t("common.unknownError");
-            toast.error(errorMessage);
+            const msg = err instanceof Error ? err.message : t("common.unknownError");
+            if (twoFaEnabled && msg.toLowerCase().includes("2fa code is required")) {
+                clearStepUpExpiry();
+                setVerifyDialogOpen(true);
+                return;
+            }
+            toast.error(msg);
         } finally {
             setExecuting(false);
         }
+    }, [clearPolling, command, selectedNodes, startPolling, t, twoFaEnabled]);
+
+    const executeCommand = async () => {
+        if (!command.trim()) {
+            toast.error(t("exec.errors.emptyCommand"));
+            return;
+        }
+
+        if (selectedNodes.length === 0) {
+            toast.error(t("exec.errors.noNodes"));
+            return;
+        }
+
+        if (twoFaEnabled && !stepUp.isVerified) {
+            setVerifyDialogOpen(true);
+            return;
+        }
+
+        await runExecRequest();
     };
 
     const handleCommandKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -239,30 +259,11 @@ const ExecContent = () => {
                         </Collapse>
                     </div>
 
-                    <Flex justify="end" gap="2">
-                        {/* control 层：/api/me 返回后才知道要不要 2FA，输入框淡入，不突然插进来 */}
-                        <AnimatePresence initial={false}>
-                        {twoFaEnabled ? (
-                            <motion.div
-                                key="two-fa"
-                                initial={{ opacity: 0, x: 8 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: 8 }}
-                                transition={{ x: MOTION_SPRING.snappy, opacity: MOTION_TRANSITION.fade }}
-                            >
-                            <TextField.Root
-                                className="w-32"
-                                type="number"
-                                placeholder="2FA"
-                                value={twoFaCode}
-                                onChange={(e) => setTwoFaCode((e.target as HTMLInputElement).value)}
-                            />
-                            </motion.div>
-                        ) : null}
-                        </AnimatePresence>
+                    <Flex justify="end" align="center" gap="3" wrap="wrap">
+                        <StepUpStatusPill twoFaEnabled={twoFaEnabled} />
                         <Button
                             onClick={executeCommand}
-                            disabled={executing || !command.trim() || selectedNodes.length === 0 || (twoFaEnabled && !twoFaCode.trim())}
+                            disabled={executing || !command.trim() || selectedNodes.length === 0}
                         >
                             {executing ? (
                                 <>
@@ -279,6 +280,12 @@ const ExecContent = () => {
                     </Flex>
                 </Flex>
             </Card>
+
+            <StepUpVerifyDialog
+                open={verifyDialogOpen}
+                onOpenChange={setVerifyDialogOpen}
+                onVerified={runExecRequest}
+            />
 
             {/* 执行结果区域：content 层，结果出现时淡入上浮，整页不抖 */}
             <AnimatePresence initial={false}>

@@ -9,7 +9,9 @@ import { registerRouteData } from "@/lib/routeRegistry";
 
 /** 当前账号是否开启 2FA；只看响应体，不检查 status 字段 */
 export const execMeQuery = routeQuery("system/exec/me", () =>
-  api.get<{ "2fa_enabled"?: boolean }>("/api/me", { expectSuccess: false }),
+  api.get<{ "2fa_enabled"?: boolean; step_up_expires_at?: string }>("/api/me", {
+    expectSuccess: false,
+  }),
 );
 
 registerRouteData("/admin/exec", () => prefetchRouteQuery(execMeQuery));

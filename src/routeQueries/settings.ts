@@ -126,6 +126,8 @@ export type AccountInfo = {
   username: string;
   uuid: string;
   "2fa_enabled": boolean;
+  "2fa_enabled_at"?: string;
+  step_up_expires_at?: string;
 };
 
 /** 与 AccountContext 的请求一致：HTTP 错误统一成同一句文案 */

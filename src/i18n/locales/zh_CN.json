@@ -30,7 +30,38 @@
     "password_strength_error": "密码必须包含大写，小写字母和数字",
     "password_too_short_error": "密码长度必须至少8位",
     "qr_fetch_error": "无法加载二维码",
-    "title": "账户"
+    "title": "账户",
+    "two_factor": {
+      "acknowledge_saved": "我已将这些恢复码保存在安全的位置",
+      "copy_all": "复制全部",
+      "copy_secret": "复制密钥",
+      "disabled_description": "启用基于身份验证器应用（TOTP）的双因素认证，并生成一次性备用恢复码以防止设备丢失。",
+      "download_txt": "下载 .txt",
+      "enabled_at": "启用时间",
+      "generated_at": "生成时间",
+      "last_used_at": "最近验证",
+      "low_recovery_warning": "可用恢复码仅剩 {{remaining}} 个，建议尽快重新生成新的恢复码。",
+      "manual_key_label": "或手动输入密钥",
+      "method_totp": "TOTP 验证器",
+      "print": "打印",
+      "recovery_codes_desc": "当您无法访问身份验证器应用时，可使用以下一次性恢复码登录或关闭双因素认证。",
+      "recovery_codes_once_warning": "恢复码仅在此处显示一次，每个恢复码仅可使用一次。请立即下载或复制并妥善保管。",
+      "recovery_codes_regenerated": "恢复码已重新生成",
+      "recovery_codes_title": "备用恢复码",
+      "recovery_remaining_badge": "恢复码 {{remaining}}/{{total}}",
+      "regenerate_recovery_codes": "重新生成恢复码",
+      "regenerate_warning": "重新生成后，所有旧的恢复码将立即失效。请输入当前 6 位动态验证码以继续。",
+      "status_off": "未启用",
+      "step_badge": "第 {{current}}/{{total}} 步",
+      "step_up_dialog_desc": "执行敏感操作前需要验证身份，验证后 5 分钟内同会话无需重复输入。",
+      "step_up_dialog_title": "确认您的身份",
+      "step_up_lock": "立即锁定二次验证状态",
+      "step_up_locked_toast": "已锁定，下次敏感操作需重新验证 2FA",
+      "step_up_ready_hint": "安全验证已就绪（剩余 {{time}}）",
+      "step_up_reenter": "改用新验证码",
+      "step_up_verified": "安全验证有效 {{time}}",
+      "verify_and_enable": "验证并启用"
+    }
   },
   "account_settings": {
     "bind_sso": "绑定外部账户",
@@ -233,6 +264,7 @@
     }
   },
   "adminNavigation": {
+    "apiKeys": "API 密钥",
     "events": "事件通知",
     "extensions": "外观与插件",
     "general": "通用设置",
@@ -245,6 +277,135 @@
     "sessions": "登录会话",
     "site": "站点设置",
     "system": "系统设置"
+  },
+  "apiKeys": {
+    "actions": {
+      "delete": "吊销并删除",
+      "edit": "编辑",
+      "rotate": "轮换密钥"
+    },
+    "create_button": "创建 API 密钥",
+    "create_desc": "配置名称、权限作用域、过期时间与来源 IP 限制。",
+    "create_title": "创建 API 密钥",
+    "delete_confirm": "确定要吊销并删除密钥「{{name}}」吗？使用此密钥的所有集成将立即失效且无法恢复。",
+    "delete_failed": "吊销 API 密钥失败",
+    "delete_title": "吊销 API 密钥",
+    "deleted_toast": "API 密钥已吊销",
+    "description": "创建并管理用于自动化脚本与第三方集成的细粒度 API 访问凭证。",
+    "disabled_toast": "API 密钥已禁用",
+    "edit_desc": "修改密钥信息、权限范围或安全限制。",
+    "edit_title": "编辑 API 密钥",
+    "empty": {
+      "description": "创建一个带作用域和过期策略的 API 密钥，用于 CI/CD、脚本或第三方系统接入。",
+      "title": "尚未创建任何 API 密钥"
+    },
+    "enabled_toast": "API 密钥已启用",
+    "filter": {
+      "active": "启用中",
+      "all": "全部",
+      "disabled": "已禁用",
+      "expired": "已过期"
+    },
+    "form": {
+      "allowed_ips": "允许的来源 IP / CIDR（可选）",
+      "allowed_ips_hint": "每行或使用逗号分隔填写一个 IPv4 / IPv6 地址或 CIDR 网段；留空则不限制来源 IP。",
+      "description": "描述（可选）",
+      "description_placeholder": "说明此密钥的用途或归属服务",
+      "expiration": "有效期",
+      "expiration_30d": "30 天",
+      "expiration_365d": "1 年",
+      "expiration_7d": "7 天",
+      "expiration_90d": "90 天（推荐）",
+      "expiration_custom": "自定义过期时间",
+      "expiration_keep": "保持当前（{{date}}）",
+      "expiration_never": "永不过期",
+      "high_privilege_warning": "当前包含高危权限（远程执行、终端文件、系统写入或完全管理），请确认仅授予最小必要权限。",
+      "invalid_custom_expiry": "请选择有效的未来过期时间",
+      "name": "名称",
+      "name_placeholder": "例如：GitHub Actions 部署脚本",
+      "name_required": "请输入 API 密钥名称",
+      "never_expire_tip": "建议设置有限有效期并定期轮换密钥以降低泄露风险。",
+      "save_failed": "保存 API 密钥失败",
+      "scope_required": "请至少选择一个权限作用域",
+      "scopes": "权限作用域"
+    },
+    "high_risk": "高危",
+    "ip_restricted_count": "已限制 {{count}} 条 IP/CIDR",
+    "legacy_badge": "旧版迁移",
+    "load_failed": "加载 API 密钥失败",
+    "never_expires": "永不过期",
+    "never_used": "从未调用",
+    "no_matches": "没有匹配的 API 密钥",
+    "presets": {
+      "full_admin": "完全管理",
+      "operations": "运维管理",
+      "readonly": "只读监控",
+      "remote": "远程控制"
+    },
+    "rotate_confirm": "确定要为「{{name}}」生成新的密钥吗？",
+    "rotate_failed": "轮换 API 密钥失败",
+    "rotate_title": "轮换 API 密钥",
+    "rotate_warning": "轮换后旧密钥将立即失效，请及时更新所有调用方配置。",
+    "scope_groups": {
+      "nodes": "节点管理",
+      "notifications": "告警通知",
+      "operations": "远程操作",
+      "system": "系统设置",
+      "tasks": "任务与探测"
+    },
+    "scopes": {
+      "exec_run": "远程命令执行",
+      "full_admin": "完全管理权限 (*)",
+      "nodes_read": "节点只读",
+      "nodes_write": "节点读写",
+      "notifications_read": "通知只读",
+      "notifications_write": "通知读写",
+      "system_read": "系统只读",
+      "system_write": "系统读写",
+      "tasks_read": "任务只读",
+      "tasks_write": "任务读写",
+      "terminal_access": "Web 终端与文件"
+    },
+    "scopes_desc": {
+      "exec_run": "在受控节点上执行远程命令",
+      "full_admin": "拥有后台所有 API 的无限制管理权限，仅建议用于受信任的迁移场景。",
+      "nodes_read": "查看节点列表、详情与流量统计",
+      "nodes_write": "新增、编辑、删除节点与调整流量策略",
+      "notifications_read": "查看通知渠道与离线告警配置",
+      "notifications_write": "修改通知渠道、告警规则与发送通知",
+      "system_read": "查看系统设置、日志、会话与插件列表",
+      "system_write": "修改系统设置、数据库维护、备份与插件管理",
+      "tasks_read": "查看 Ping 任务与历史执行结果",
+      "tasks_write": "创建、修改与删除 Ping 任务",
+      "terminal_access": "访问 WebSSH 终端与在线文件管理"
+    },
+    "search_placeholder": "搜索名称、描述或密钥前缀",
+    "secret_dialog": {
+      "created_title": "API 密钥已创建",
+      "curl_example": "快速测试示例",
+      "once_warning": "明文密钥仅显示这一次，关闭弹窗后将无法再次查看完整内容。",
+      "rotated_title": "API 密钥已轮换",
+      "saved_close": "我已保存，关闭",
+      "subtitle": "密钥「{{name}}」的新凭证已生成。",
+      "token_label": "API 密钥凭证"
+    },
+    "status": {
+      "active": "启用中",
+      "disabled": "已禁用",
+      "expired": "已过期",
+      "expiring_soon": "即将过期"
+    },
+    "table": {
+      "actions": "操作",
+      "enabled": "启用",
+      "expires": "过期时间",
+      "name": "名称与密钥",
+      "scopes": "权限作用域",
+      "status": "状态",
+      "usage": "使用记录"
+    },
+    "title": "API 密钥",
+    "usage_count": "{{count}} 次调用"
   },
   "chart": {
     "addChart": "新增图表",
@@ -360,7 +521,9 @@
     "confirm": "确认",
     "confirm_delete": "确认删除",
     "content": "内容",
+    "copied": "已复制",
     "copy": "复制",
+    "copy_failed": "复制失败",
     "dashboard": "仪表板",
     "day": "天",
     "delete": "删除",
@@ -891,14 +1054,21 @@
     "title": "日志"
   },
   "login": {
+    "authenticator_tab": "验证器动态码",
+    "back_to_credentials": "返回修改账号密码",
     "desc": "登录到 Komari 控制面板。",
     "login_with": "使用 {{provider}} 登录",
     "login_with_github": "使用 GitHub 登录",
     "password": "密码",
     "password_placeholder": "请输入您的密码",
+    "recovery_code": "恢复码",
+    "recovery_code_used_warning": "已使用恢复码登录，当前还剩余 {{count}} 个未使用恢复码。",
     "request_failed": "登录失败，请重试。",
     "title": "登录",
     "two_factor": "双因素认证",
+    "two_factor_hint": "请输入验证器应用生成的 6 位动态验证码",
+    "use_authenticator_code": "使用验证器动态码",
+    "use_recovery_code": "使用恢复码",
     "username": "用户名"
   },
   "logs": {
@@ -1320,6 +1490,8 @@
     "api": {
       "description": "使用API密钥可以访问并操作所有资源，包括不限于远程控制、修改设置和账号密码等，请谨慎保管。留空表示取消API密钥功能。",
       "key_length_error": "API 密钥长度至少为12",
+      "manage_button": "前往管理 API 密钥",
+      "migrated_description": "API 密钥管理已升级为多密钥与细粒度权限模式，支持作用域、IP 白名单、有效期和轮换。",
       "title": "API密钥"
     },
     "custom": {

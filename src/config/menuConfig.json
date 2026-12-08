@@ -135,6 +135,11 @@
           "icon": "CircleArrowRight"
         },
         {
+          "labelKey": "adminNavigation.apiKeys",
+          "path": "/admin/api-keys",
+          "icon": "KeyRound"
+        },
+        {
           "labelKey": "adminNavigation.sessions",
           "path": "/admin/sessions",
           "icon": "Users"
