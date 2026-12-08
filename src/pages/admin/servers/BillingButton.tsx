@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useNodeDetails, type NodeDetail } from "@/contexts/NodeDetailsContext";
 import { Flex, TextField, Button, Dialog, IconButton } from "@radix-ui/themes";
 import { CircleDollarSign } from "lucide-react";
@@ -8,12 +8,17 @@ import Tips from "@/components/ui/tips";
 import { SettingCardSwitch } from "@/components/admin/SettingCard";
 import { SelectOrInput } from "@/components/ui/select-or-input";
 import { saveClientBilling } from "./api";
+import {
+  buildBillingExpiredAtPayload,
+  formatBillingExpiredAtDate,
+} from "./billingExpiry";
 
 export default function BillingButton({ node }: { node: NodeDetail }) {
   const { t } = useTranslation();
   const { refresh } = useNodeDetails();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const expiredAtInputRef = useRef<HTMLInputElement>(null);
   const [billingCycle, setBillingCycle] = React.useState<string>(
     node.billing_cycle.toString()
   );
@@ -39,9 +44,10 @@ export default function BillingButton({ node }: { node: NodeDetail }) {
         (formData.get("billingCycle") as string) || "30"
       );
       const expiredAtValue = (formData.get("expiredAt") as string) || "";
-      const expiredAt = expiredAtValue
-        ? new Date(`${expiredAtValue}T00:00:00Z`).toISOString()
-        : null;
+      const expiredAt = buildBillingExpiredAtPayload(
+        expiredAtValue,
+        node.expired_at,
+      );
       const currencyValue = (formData.get("currency") as string) || "$";
 
       await saveClientBilling(node.uuid, {
@@ -127,12 +133,9 @@ export default function BillingButton({ node }: { node: NodeDetail }) {
                 </label>
               </Flex>
               <TextField.Root
+                ref={expiredAtInputRef}
                 name="expiredAt"
-                defaultValue={
-                  node.expired_at
-                    ? new Date(node.expired_at).toISOString().slice(0, 10)
-                    : "0001-01-01"
-                }
+                defaultValue={formatBillingExpiredAtDate(node.expired_at)}
                 type="date"
               >
                 <TextField.Slot side="right">
@@ -140,13 +143,12 @@ export default function BillingButton({ node }: { node: NodeDetail }) {
                     type="button"
                     variant="ghost"
                     onClick={() => {
-                      const dateInput = document.querySelector(
-                        'input[name="expiredAt"]'
-                      ) as HTMLInputElement;
-                      if (dateInput) {
+                      if (expiredAtInputRef.current) {
                         const futureDate = new Date();
                         futureDate.setFullYear(futureDate.getFullYear() + 200);
-                        dateInput.value = futureDate.toISOString().slice(0, 10);
+                        expiredAtInputRef.current.value = futureDate
+                          .toISOString()
+                          .slice(0, 10);
                       }
                     }}
                   >
