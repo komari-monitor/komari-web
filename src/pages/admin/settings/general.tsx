@@ -104,6 +104,7 @@ export default function GeneralSettings() {
           { value: "ip-api", label: "ip-api.com" },
           { value: "geojs", label: "geojs.io" },
           { value: "ipinfo", label: "ipinfo.io" },
+          { value: "ip2location", label: "IP2Location.io" },
         ]}
         OnSave={async (value) => {
           await saveSettings({ geo_ip_provider: value }, t);
