@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import Loading from "@/components/loading";
 import { MOTION_SPRING } from "@/lib/motion";
 import TerminalTabBar from "./TerminalTabBar";
+import { preloadFileEditorDialog } from "./preloadWorkbench";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import type {
   DropZone,
@@ -427,6 +428,8 @@ const LeafPaneView = ({
                       {onWorkbenchMenuOpenChange && (
                         <button
                           type="button"
+                          onPointerEnter={() => void preloadFileEditorDialog()}
+                          onFocus={() => void preloadFileEditorDialog()}
                           onClick={() =>
                             onWorkbenchMenuOpenChange(leaf.id, true)
                           }

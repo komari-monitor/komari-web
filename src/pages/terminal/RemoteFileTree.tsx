@@ -1,6 +1,10 @@
 import Loading from "@/components/loading";
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -59,6 +63,13 @@ import { useMarqueeSelection } from "./useMarqueeSelection";
 import ConfirmDialog from "./ConfirmDialog";
 import TerminalDialog from "./TerminalDialog";
 import TerminalUploadProgress from "./TerminalUploadProgress";
+import { FileTypeIcon } from "./fileIcons";
+import {
+  isHiddenFileName,
+  selectFilenameStem,
+  sortRemoteFilesBy,
+  type FileSortConfig,
+} from "./fileBrowserUtils";
 import {
   dedupeDeleteTargets,
   getDeleteRefreshParents,
@@ -68,13 +79,26 @@ import {
   prunePathsAfterDelete,
 } from "./remoteFileTreeState";
 
+export interface RemoteFileTreeHandle {
+  createFile: () => void;
+  createFolder: () => void;
+  collapseAll: () => void;
+  refreshAll: () => void;
+  reveal: (path: string) => void;
+  getLoadedFiles: () => RemoteFileInfo[];
+}
+
 interface RemoteFileTreeProps {
   uuid: string;
   rootPath: string;
   activePath?: string;
   refreshToken?: number;
   revealPath?: string | null;
+  showHidden?: boolean;
+  sortConfig?: FileSortConfig;
+  filterQuery?: string;
   onOpenFile: (file: RemoteFileInfo) => void;
+  onFileCreated?: (file: RemoteFileInfo) => void;
   onFilesRemoved?: (paths: string[]) => void;
   onFileRenamed?: (source: string, destination: string) => void;
   onChanged?: () => void;
@@ -125,17 +149,6 @@ const decodeRemoteDragPaths = (value: string): string[] | null => {
   }
 };
 
-const TreeFileIcon = ({ file, expanded }: { file: RemoteFileInfo; expanded: boolean }) => {
-  if (file.is_dir) {
-    return expanded ? (
-      <FolderOpen size={15} className="shrink-0 text-[#dcb67a]" />
-    ) : (
-      <Folder size={15} className="shrink-0 text-[#dcb67a]" />
-    );
-  }
-  return <FileCode2 size={14} className="shrink-0 text-[#8da9c4]" />;
-};
-
 const findTreeFile = (
   rootPath: string,
   path: string,
@@ -149,17 +162,23 @@ const findTreeFile = (
   );
 };
 
-export const RemoteFileTree = ({
+const DEFAULT_SORT: FileSortConfig = { field: "name", direction: "asc" };
+
+export const RemoteFileTree = forwardRef<RemoteFileTreeHandle, RemoteFileTreeProps>(function RemoteFileTree({
   uuid,
   rootPath,
   activePath,
   refreshToken = 0,
   revealPath,
+  showHidden = true,
+  sortConfig = DEFAULT_SORT,
+  filterQuery = "",
   onOpenFile,
+  onFileCreated,
   onFilesRemoved,
   onFileRenamed,
   onChanged,
-}: RemoteFileTreeProps) => {
+}, ref) {
   const { t } = useTranslation();
   const fileService = useRemoteFileService(uuid);
   const [children, setChildren] = useState<Record<string, RemoteFileInfo[]>>({});
@@ -309,26 +328,46 @@ export const RemoteFileTree = ({
     }
   }, [loadDirectory, refreshToken, rootPath, uuid]);
 
+  const revealTreePath = useCallback(
+    (targetPath: string, scrollIntoView = false) => {
+      if (!rootPath || !targetPath) return;
+      const normalizedRoot = normalizeTreePath(rootPath);
+      const normalizedReveal = normalizeTreePath(targetPath);
+      const ancestors = remoteAncestors(normalizedReveal)
+        .map(normalizeTreePath)
+        .filter(
+          (path) =>
+            path !== normalizedRoot &&
+            path !== normalizedReveal &&
+            (normalizedRoot === "/" || isSameOrDescendantTreePath(path, normalizedRoot)),
+        );
+      if (ancestors.length > 0) {
+        setExpanded((current) => {
+          const next = new Set(current);
+          ancestors.forEach((path) => next.add(path));
+          return next;
+        });
+        ancestors.forEach((path) => void loadDirectory(path));
+      }
+      if (scrollIntoView) {
+        selectedPathsRef.current = new Set([normalizedReveal]);
+        setSelectedPath(normalizedReveal);
+        lastSelectedPathRef.current = normalizedReveal;
+        window.setTimeout(() => {
+          const targetEl = treeScrollRef.current?.querySelector<HTMLElement>(
+            `[data-tree-path="${CSS.escape(normalizedReveal)}"]`,
+          );
+          targetEl?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }, 120);
+      }
+    },
+    [loadDirectory, rootPath],
+  );
+
   useEffect(() => {
-    if (!rootPath || !revealPath) return;
-    const normalizedRoot = normalizeTreePath(rootPath);
-    const normalizedReveal = normalizeTreePath(revealPath);
-    const ancestors = remoteAncestors(normalizedReveal)
-      .map(normalizeTreePath)
-      .filter(
-        (path) =>
-          path !== normalizedRoot &&
-          path !== normalizedReveal &&
-          (normalizedRoot === "/" || isSameOrDescendantTreePath(path, normalizedRoot)),
-      );
-    if (ancestors.length === 0) return;
-    setExpanded((current) => {
-      const next = new Set(current);
-      ancestors.forEach((path) => next.add(path));
-      return next;
-    });
-    ancestors.forEach((path) => void loadDirectory(path));
-  }, [loadDirectory, revealPath, rootPath]);
+    if (!revealPath) return;
+    revealTreePath(revealPath, false);
+  }, [revealPath, revealTreePath]);
 
   const setSelectedOnly = useCallback((file: RemoteFileInfo) => {
     const normalized = normalizeTreePath(file.path);
@@ -505,29 +544,65 @@ export const RemoteFileTree = ({
 
   const submitCreate = useCallback(async () => {
     const entry = creatingEntry;
-    const name = entry?.name.trim();
+    const rawName = entry?.name.trim().replace(/^\/+|\/+$/g, "") ?? "";
     setCreatingEntry(null);
-    if (!uuid || !entry || !name) return;
-    const path = joinRemotePath(entry.parentPath, name);
+    if (!uuid || !entry || !rawName) return;
+    const segments = rawName.split("/").filter(Boolean);
+    if (segments.length === 0) return;
+    const path = joinRemotePath(entry.parentPath, segments.join("/"));
     setSubmitting(true);
     try {
+      // 支持 VS Code 风格输入嵌套路径（如 src/utils/foo.ts），自动逐级创建父目录
+      if (segments.length > 1) {
+        const dirsToEnsure = entry.kind === "folder" ? segments : segments.slice(0, -1);
+        let acc = entry.parentPath;
+        const expandedDirs: string[] = [];
+        for (const seg of dirsToEnsure) {
+          acc = joinRemotePath(acc, seg);
+          try {
+            await fileService.mkdir(acc);
+          } catch {
+            // 中间目录若已存在则继续往下创建
+          }
+          expandedDirs.push(normalizeTreePath(acc));
+        }
+        setExpanded((current) => {
+          const next = new Set(current);
+          expandedDirs.forEach((dir) => next.add(dir));
+          return next;
+        });
+      }
       if (entry.kind === "file") {
         if (!(await uploadBlob(new Blob(), path, { silent: true }))) {
           throw new Error(t("file_manager.upload_failed", "Upload failed"));
         }
-      } else {
+      } else if (segments.length === 1) {
         await fileService.mkdir(path);
       }
       await loadDirectory(entry.parentPath, true);
+      if (segments.length > 1) {
+        const finalParent = normalizeTreePath(remoteDirname(path));
+        if (finalParent && finalParent !== entry.parentPath) {
+          await loadDirectory(finalParent, true);
+        }
+      }
       toast.success(t("file_manager.action_success", "File operation completed"));
       onChanged?.();
+      if (entry.kind === "file" && onFileCreated) {
+        try {
+          const created = await fileService.stat(path);
+          onFileCreated(created);
+        } catch {
+          // 即使 stat 失败也保留创建成功结果
+        }
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("file_manager.action_failed", "File operation failed"));
       await loadDirectory(entry.parentPath, true);
     } finally {
       setSubmitting(false);
     }
-  }, [creatingEntry, fileService, loadDirectory, onChanged, t, uploadBlob, uuid]);
+  }, [creatingEntry, fileService, loadDirectory, onChanged, onFileCreated, t, uploadBlob, uuid]);
 
   const cancelCreate = useCallback(() => {
     setCreatingEntry(null);
@@ -946,15 +1021,240 @@ export const RemoteFileTree = ({
     return () => window.removeEventListener("paste", handlePaste);
   }, [action, clipboardSource, closeContextMenu, normalizedRootPath, pasteInto, rootPath, t, uploadFiles, uuid]);
 
+  const resolveActionDirectory = useCallback(() => {
+    if (selectedPathsRef.current.size === 1) {
+      const onlyPath = String(selectedPathsRef.current.values().next().value);
+      const entry = findTreeFile(rootPath, onlyPath, childrenRef.current);
+      if (entry) {
+        return normalizeTreePath(entry.is_dir ? entry.path : remoteDirname(entry.path));
+      }
+    }
+    if (activePath) {
+      return normalizeTreePath(remoteDirname(activePath));
+    }
+    return normalizedRootPath;
+  }, [activePath, normalizedRootPath, rootPath]);
+
+  const collapseAll = useCallback(() => {
+    const next = new Set(normalizedRootPath ? [normalizedRootPath] : []);
+    expandedRef.current = next;
+    setExpanded(next);
+  }, [normalizedRootPath]);
+
+  const refreshAll = useCallback(() => {
+    if (!normalizedRootPath) return;
+    const dirsToRefresh = new Set<string>([normalizedRootPath]);
+    expandedRef.current.forEach((dir) => {
+      const normalizedDir = normalizeTreePath(dir);
+      if (normalizedDir === normalizedRootPath || childrenRef.current[normalizedDir] !== undefined) {
+        dirsToRefresh.add(normalizedDir);
+      }
+    });
+    dirsToRefresh.forEach((dir) => {
+      void loadDirectory(dir, true);
+    });
+  }, [loadDirectory, normalizedRootPath]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      createFile: () => startCreate("file", resolveActionDirectory()),
+      createFolder: () => startCreate("folder", resolveActionDirectory()),
+      collapseAll,
+      refreshAll,
+      reveal: (path: string) => revealTreePath(path, true),
+      getLoadedFiles: () => Object.values(childrenRef.current).flat(),
+    }),
+    [collapseAll, refreshAll, resolveActionDirectory, revealTreePath, startCreate],
+  );
+
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+
+  const sortedChildren = useMemo(() => {
+    const map: Record<string, RemoteFileInfo[]> = {};
+    for (const [dir, items] of Object.entries(children)) {
+      const visible = showHidden ? items : items.filter((item) => !isHiddenFileName(item.name));
+      map[dir] = sortRemoteFilesBy(visible, sortConfig);
+    }
+    return map;
+  }, [children, showHidden, sortConfig]);
+
+  const matchingTreePaths = useMemo(() => {
+    if (!normalizedFilter) return null;
+    const matched = new Set<string>();
+    const visit = (dirKey: string): boolean => {
+      const items = sortedChildren[dirKey] ?? [];
+      let anyMatch = false;
+      for (const item of items) {
+        const key = normalizeTreePath(item.path);
+        const selfMatch = item.name.toLowerCase().includes(normalizedFilter);
+        const childMatch = item.is_dir ? visit(key) : false;
+        if (selfMatch || childMatch) {
+          matched.add(key);
+          anyMatch = true;
+        }
+      }
+      return anyMatch;
+    };
+    if (normalizedRootPath) {
+      matched.add(normalizedRootPath);
+      visit(normalizedRootPath);
+    }
+    return matched;
+  }, [normalizedFilter, normalizedRootPath, sortedChildren]);
+
+  const cutPathsSet = useMemo(
+    () =>
+      clipboardSource?.cut
+        ? new Set(clipboardSource.paths.map(normalizeTreePath))
+        : null,
+    [clipboardSource],
+  );
+
+  const handleTreeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (isEditableEventTarget(event.target)) return;
+      const orderedPaths = Array.from(
+        treeScrollRef.current?.querySelectorAll<HTMLElement>("[data-tree-path]") ?? [],
+      )
+        .map((el) => el.dataset.treePath)
+        .filter((p): p is string => Boolean(p) && p !== normalizedRootPath);
+
+      const currentPath =
+        lastSelectedPathRef.current ??
+        (selectedPathsRef.current.size > 0
+          ? String(selectedPathsRef.current.values().next().value)
+          : null);
+      const currentIdx = currentPath ? orderedPaths.indexOf(currentPath) : -1;
+
+      const selectByIndex = (nextIdx: number, extend: boolean) => {
+        if (orderedPaths.length === 0) return;
+        const clamped = Math.max(0, Math.min(orderedPaths.length - 1, nextIdx));
+        const targetPath = orderedPaths[clamped];
+        if (extend && lastSelectedPathRef.current) {
+          const anchor = orderedPaths.indexOf(lastSelectedPathRef.current);
+          const start = Math.min(anchor >= 0 ? anchor : clamped, clamped);
+          const end = Math.max(anchor >= 0 ? anchor : clamped, clamped);
+          const next = new Set<string>();
+          for (let i = start; i <= end; i += 1) next.add(orderedPaths[i]);
+          selectedPathsRef.current = next;
+          setSelectedPath(targetPath);
+        } else {
+          selectedPathsRef.current = new Set([targetPath]);
+          setSelectedPath(targetPath);
+          lastSelectedPathRef.current = targetPath;
+        }
+        const el = treeScrollRef.current?.querySelector<HTMLElement>(
+          `[data-tree-path="${CSS.escape(targetPath)}"]`,
+        );
+        el?.scrollIntoView({ block: "nearest" });
+      };
+
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        selectByIndex(currentIdx < 0 ? 0 : currentIdx + 1, event.shiftKey);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        selectByIndex(currentIdx < 0 ? orderedPaths.length - 1 : currentIdx - 1, event.shiftKey);
+        return;
+      }
+      if (event.key === "ArrowRight" && currentPath) {
+        const entry = findTreeFile(rootPath, currentPath, childrenRef.current);
+        if (entry?.is_dir) {
+          event.preventDefault();
+          if (!expandedRef.current.has(currentPath)) {
+            toggleDirectory(entry.path);
+          } else if (currentIdx >= 0 && currentIdx + 1 < orderedPaths.length) {
+            selectByIndex(currentIdx + 1, false);
+          }
+        }
+        return;
+      }
+      if (event.key === "ArrowLeft" && currentPath) {
+        event.preventDefault();
+        const entry = findTreeFile(rootPath, currentPath, childrenRef.current);
+        if (entry?.is_dir && expandedRef.current.has(currentPath)) {
+          toggleDirectory(entry.path);
+        } else {
+          const parent = normalizeTreePath(remoteDirname(currentPath));
+          const parentIdx = orderedPaths.indexOf(parent);
+          if (parentIdx >= 0) selectByIndex(parentIdx, false);
+        }
+        return;
+      }
+      if (event.key === "Enter" && currentPath) {
+        const entry = findTreeFile(rootPath, currentPath, childrenRef.current);
+        if (entry) {
+          event.preventDefault();
+          if (entry.is_dir) toggleDirectory(entry.path);
+          else onOpenFile(entry);
+        }
+        return;
+      }
+      if (event.key === "F2") {
+        event.preventDefault();
+        renameSelected();
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        if (selectedPathsRef.current.size > 0) {
+          event.preventDefault();
+          const files = Array.from(selectedPathsRef.current)
+            .map((p) => findTreeFile(rootPath, p, childrenRef.current))
+            .filter((item): item is RemoteFileInfo => Boolean(item));
+          if (files.length > 0) setPendingDeleteFiles(files);
+        }
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        const next = new Set(orderedPaths);
+        selectedPathsRef.current = next;
+        setSelectedPath(orderedPaths[0] ?? null);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === "c" || event.key.toLowerCase() === "x")) {
+        if (selectedPathsRef.current.size > 0) {
+          event.preventDefault();
+          const cut = event.key.toLowerCase() === "x";
+          const paths = Array.from(selectedPathsRef.current);
+          setClipboardSource({ paths, cut });
+          toast.info(
+            cut
+              ? t("file_manager.cut_to_clipboard", { count: paths.length, defaultValue: `Cut ${paths.length} item(s)` })
+              : t("file_manager.copied_to_clipboard", { count: paths.length, defaultValue: `Copied ${paths.length} item(s)` }),
+          );
+        }
+        return;
+      }
+      if (event.key === "Escape") {
+        if (selectedPathsRef.current.size > 0 || clipboardSource) {
+          selectedPathsRef.current = new Set();
+          setSelectedPath(null);
+          setClipboardSource(null);
+        }
+      }
+    },
+    [clipboardSource, normalizedRootPath, onOpenFile, renameSelected, rootPath, t, toggleDirectory],
+  );
+
   const renderNode = (file: RemoteFileInfo, depth: number, ancestors = new Set<string>()) => {
     const normalizedPath = normalizeTreePath(file.path);
-    const isExpanded = expanded.has(normalizedPath);
+    const isRootNode = normalizedPath === normalizedRootPath;
+    const isExpanded = expanded.has(normalizedPath) || Boolean(normalizedFilter && matchingTreePaths?.has(normalizedPath));
     const isLoading = loading.has(normalizedPath);
-    const nested = isExpanded ? children[normalizedPath] ?? [] : [];
+    const rawNested = isExpanded ? sortedChildren[normalizedPath] ?? [] : [];
+    const nested = matchingTreePaths
+      ? rawNested.filter((child) => matchingTreePaths.has(normalizeTreePath(child.path)))
+      : rawNested;
     const isContextTarget = contextTarget?.path === file.path;
     const isDropTarget =
       (dragTarget?.kind === "directory" && dragTarget.path === file.path) ||
       (dragTarget?.kind === "file" && dragTarget.path === file.path);
+    const isCut = Boolean(cutPathsSet?.has(normalizedPath));
+    const isHidden = !isRootNode && isHiddenFileName(file.name);
     return (
       /*
         注意两个「不要」：
@@ -985,7 +1285,9 @@ export const RemoteFileTree = ({
           data-tree-path={normalizedPath}
           draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
           tapScale={0.985}
-          className={`my-0.5 flex h-6 w-full items-center gap-1 rounded-[4px] border-0 pr-1 text-left text-xs transition-colors ${
+          className={`group/tree-row relative my-0.5 flex h-6 w-full items-center gap-1 rounded-[4px] border-0 pr-1 text-left text-xs transition-colors ${
+            isCut ? "opacity-45" : isHidden ? "opacity-75" : ""
+          } ${
             activePath && normalizeTreePath(activePath) === normalizedPath
               ? "bg-white/[0.16] text-white"
               : selectedPathsRef.current.has(normalizedPath)
@@ -1045,6 +1347,16 @@ export const RemoteFileTree = ({
           }}
           title={file.path}
         >
+          {/* VS Code 风格垂直缩进参考线 */}
+          {depth > 0 &&
+            Array.from({ length: depth }, (_, level) => (
+              <span
+                key={level}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 w-px bg-white/[0.06] transition-colors group-hover/tree:bg-white/[0.12]"
+                style={{ left: `${level * 12 + 10}px` }}
+              />
+            ))}
           {file.is_dir ? (
             <ChevronRight
               size={13}
@@ -1053,10 +1365,16 @@ export const RemoteFileTree = ({
           ) : (
             <span className="w-[13px] shrink-0" />
           )}
-          <TreeFileIcon file={file} expanded={isExpanded} />
+          <FileTypeIcon name={file.name} isDir={file.is_dir} expanded={isExpanded} size={14} />
           {renamingPath === file.path ? (
             <input
               autoFocus
+              ref={(el) => {
+                if (el && document.activeElement !== el) {
+                  el.focus();
+                  selectFilenameStem(el, file.is_dir);
+                }
+              }}
               value={renameValue}
               onChange={(event) => setRenameValue(event.target.value)}
               onBlur={submitInlineRename}
@@ -1087,8 +1405,36 @@ export const RemoteFileTree = ({
           {file.is_symlink && (
             <Link2 size={11} className="ml-auto mr-1 shrink-0 text-[#6a9955]" />
           )}
+          {file.is_dir && renamingPath !== file.path && (
+            <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1 opacity-0 transition-opacity group-hover/tree-row:opacity-100">
+              <span
+                role="button"
+                tabIndex={-1}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  startCreate("file", file.path);
+                }}
+                title={t("file_manager.new_file", "New File")}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-[3px] text-neutral-400 hover:bg-white/[0.15] hover:text-white"
+              >
+                <FilePlus2 size={11} />
+              </span>
+              <span
+                role="button"
+                tabIndex={-1}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  startCreate("folder", file.path);
+                }}
+                title={t("file_manager.new_folder", "New Folder")}
+                className="inline-flex h-4 w-4 items-center justify-center rounded-[3px] text-neutral-400 hover:bg-white/[0.15] hover:text-white"
+              >
+                <FolderPlus size={11} />
+              </span>
+            </span>
+          )}
           {/* 已有子项的刷新才显示行内转圈；第一次展开由下方占位行骨架表示 */}
-          {isLoading && children[normalizedPath] !== undefined && <span className="ml-auto shrink-0"><Loading compact /></span>}
+          {isLoading && children[normalizedPath] !== undefined && <span className="ml-1 shrink-0"><Loading compact /></span>}
         </PressableButton>
         {file.is_dir && (
           // content 层：目录展开用高度弹簧，收起时保留当前速度顺势转向
@@ -1171,7 +1517,7 @@ export const RemoteFileTree = ({
   return (
     <div
       ref={treePanelRef}
-      className="relative flex h-full min-h-0 flex-col outline-none"
+      className="group/tree relative flex h-full min-h-0 flex-col outline-none"
       onMouseEnter={() => { isHoveredRef.current = true; }}
       onMouseLeave={() => { isHoveredRef.current = false; }}
       onMouseDown={(event) => {
@@ -1181,12 +1527,7 @@ export const RemoteFileTree = ({
       }}
       onClick={closeContextMenu}
       tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === "F2") {
-          event.preventDefault();
-          renameSelected();
-        }
-      }}
+      onKeyDown={handleTreeKeyDown}
     >
       <div
         ref={treeScrollRef}
@@ -1299,6 +1640,6 @@ export const RemoteFileTree = ({
       />
     </div>
   );
-};
+});
 
 export default RemoteFileTree;

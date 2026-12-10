@@ -1,19 +1,26 @@
 import Loading from "@/components/loading";
 import { Checkbox, DropdownMenu } from "@radix-ui/themes";
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  ArrowUpDown,
+  Bookmark,
+  Check,
+  Code2,
   Copy,
   ClipboardCopy,
   Download,
   Ellipsis,
-  File,
-  FileArchive,
+  Eye,
+  EyeOff,
   FileCode2,
-  FileImage,
-  FileMusic,
   FilePlus2,
-  FileVideo,
   Folder,
   FolderInput,
   FolderOpen,
@@ -26,21 +33,25 @@ import {
   Scissors,
   Search,
   Server,
+  Star,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { getOSImage } from "@/utils/osImageHelper";
 import {
+  Suspense,
   useCallback,
   lazy,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AnimatePresence, motion } from "motion/react";
+import { AnimatedNumber } from "@/components/motion";
 import {
   CONTENT_MOTION,
   CONTROL_MOTION,
@@ -50,8 +61,19 @@ import {
 import { useRemoteFileService } from "./useRemoteFileService";
 import ConfirmDialog from "./ConfirmDialog";
 import { FileContextMenu, useContextMenu, type ContextMenuItemConfig } from "./FileContextMenu";
+import PathBreadcrumbs from "./PathBreadcrumbs";
+import { FileTypeIcon } from "./fileIcons";
+import {
+  isHiddenFileName,
+  selectFilenameStem,
+  sortRemoteFilesBy,
+  type FileSortConfig,
+  type FileSortField,
+} from "./fileBrowserUtils";
 import TerminalDialog from "./TerminalDialog";
 import TerminalUploadProgress from "./TerminalUploadProgress";
+import WorkbenchLoadingShell from "./WorkbenchLoadingShell";
+import { preloadFileEditorDialog } from "./preloadWorkbench";
 import { Skeletonize, skeletonText } from "@/components/ui/skeleton";
 
 /** 目录加载中的占位行（文件名宽度，按数字宽计） */
@@ -79,7 +101,7 @@ import { useRemoteFileUpload } from "./useRemoteFileUpload";
 import { useMarqueeSelection } from "./useMarqueeSelection";
 import type { TerminalSettings } from "./terminalDefaults";
 
-  const FileEditorDialog = lazy(() => import("./FileEditorDialog"));
+const FileEditorDialog = lazy(preloadFileEditorDialog);
 
 interface FileManagerPanelProps {
   uuid: string | null;
@@ -133,31 +155,33 @@ type ClipboardState = {
   cut: boolean;
 } | null;
 
+const BOOKMARKS_KEY_PREFIX = "komari:filemanager:bookmarks:v1:";
+
+function loadBookmarks(uuid: string | null): string[] {
+  if (!uuid || typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`${BOOKMARKS_KEY_PREFIX}${uuid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBookmarks(uuid: string | null, paths: string[]) {
+  if (!uuid || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${BOOKMARKS_KEY_PREFIX}${uuid}`, JSON.stringify(paths));
+  } catch {
+    // 忽略隐私模式或配额限制
+  }
+}
+
 const toolbarButton =
   "km-pressable inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[4px] border-0 bg-transparent text-[#c8c8c8] transition-colors hover:bg-white/10 hover:text-white disabled:cursor-default disabled:opacity-35";
-
-const fileIcon = (file: RemoteFileInfo) => {
-  if (file.is_dir) {
-    return <Folder size={17} className="text-[#dcb67a]" />;
-  }
-  const extension = file.name.toLowerCase().split(".").pop() ?? "";
-  if (["avif", "bmp", "gif", "heic", "heif", "ico", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp"].includes(extension)) {
-    return <FileImage size={17} className="text-[#b58ad7]" />;
-  }
-  if (["aac", "flac", "m4a", "mp3", "ogg", "wav"].includes(extension)) {
-    return <FileMusic size={17} className="text-[#d19a66]" />;
-  }
-  if (["3gp", "avi", "flv", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "ogv", "webm", "wmv"].includes(extension)) {
-    return <FileVideo size={17} className="text-[#e06c75]" />;
-  }
-  if (["7z", "bz2", "gz", "rar", "tar", "tgz", "xz", "zip"].includes(extension)) {
-    return <FileArchive size={17} className="text-[#c6b569]" />;
-  }
-  if (["c", "cc", "conf", "cpp", "css", "go", "h", "html", "ini", "java", "js", "json", "jsx", "lua", "md", "php", "ps1", "py", "rb", "rs", "sh", "sql", "toml", "ts", "tsx", "vue", "xml", "yaml", "yml"].includes(extension)) {
-    return <FileCode2 size={17} className="text-[#6fa8dc]" />;
-  }
-  return <File size={17} className="text-[#a7a7a7]" />;
-};
 
 const FileManagerPanel = ({
   uuid,
@@ -168,8 +192,14 @@ const FileManagerPanel = ({
   const { t } = useTranslation();
   const fileService = useRemoteFileService(uuid ?? "");
   const [currentPath, setCurrentPath] = useState("");
-  const [pathDraft, setPathDraft] = useState("");
+  const [pathEditing, setPathEditing] = useState(false);
   const [files, setFiles] = useState<RemoteFileInfo[]>([]);
+  const [sortConfig, setSortConfig] = useState<FileSortConfig>({ field: "name", direction: "asc" });
+  const [showHidden, setShowHidden] = useState(true);
+  const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks(uuid));
+  const historyRef = useRef<string[]>([]);
+  const historyIndexRef = useRef(-1);
+  const [historyNav, setHistoryNav] = useState({ back: false, forward: false });
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const selectedPathsRef = useRef<Set<string>>(new Set());
   const lastSelectedIndexRef = useRef(-1);
@@ -208,24 +238,45 @@ const FileManagerPanel = ({
   const uploadTargetRef = useRef("");
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  const selectedFiles = files.filter((file) => selectedPathsRef.current.has(file.path));
+  const visibleFiles = useMemo(() => {
+    const q = !searchResult ? searchQuery.trim().toLowerCase() : "";
+    const filtered = files.filter((file) => {
+      if (!showHidden && isHiddenFileName(file.name)) return false;
+      if (q && !file.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    return sortRemoteFilesBy(filtered, sortConfig);
+  }, [files, searchQuery, searchResult, showHidden, sortConfig]);
+
+  const cutPathsSet = useMemo(
+    () => (clipboardSource?.cut ? new Set(clipboardSource.paths) : null),
+    [clipboardSource],
+  );
+
+  const selectedFiles = visibleFiles.filter((file) => selectedPathsRef.current.has(file.path));
   const selectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
+
+  const clearSelection = useCallback(() => {
+    selectedPathsRef.current = new Set();
+    setSelectedPath(null);
+    lastSelectedIndexRef.current = -1;
+  }, []);
 
   const setSelectedOnly = useCallback((path: string | null) => {
     selectedPathsRef.current = new Set(path ? [path] : []);
     setSelectedPath(path);
-    lastSelectedIndexRef.current = path ? files.findIndex((file) => file.path === path) : -1;
-  }, [files]);
+    lastSelectedIndexRef.current = path ? visibleFiles.findIndex((file) => file.path === path) : -1;
+  }, [visibleFiles]);
 
   const handleSelect = useCallback((file: RemoteFileInfo, event: ReactMouseEvent<HTMLDivElement>) => {
-    const index = files.findIndex((item) => item.path === file.path);
+    const index = visibleFiles.findIndex((item) => item.path === file.path);
     const toggle = event.ctrlKey || event.metaKey;
     if (event.shiftKey && selectedPath && lastSelectedIndexRef.current >= 0) {
       const [start, end] = index < lastSelectedIndexRef.current
         ? [index, lastSelectedIndexRef.current]
         : [lastSelectedIndexRef.current, index];
       const next = new Set(toggle ? selectedPathsRef.current : []);
-      for (let i = start; i <= end; i++) next.add(files[i].path);
+      for (let i = start; i <= end; i++) next.add(visibleFiles[i].path);
       selectedPathsRef.current = next;
       setSelectedPath(file.path);
       return;
@@ -239,7 +290,7 @@ const FileManagerPanel = ({
       return;
     }
     setSelectedOnly(file.path);
-  }, [files, selectedPath, setSelectedOnly]);
+  }, [visibleFiles, selectedPath, setSelectedOnly]);
 
   const {
     marqueeRect,
@@ -277,7 +328,7 @@ const FileManagerPanel = ({
   );
 
   const loadDirectory = useCallback(
-    async (path: string) => {
+    async (path: string, options?: { recordHistory?: boolean }) => {
       if (!uuid) return;
       const version = ++requestVersionRef.current;
       setLoading(true);
@@ -288,8 +339,20 @@ const FileManagerPanel = ({
         const normalized = normalizeRemotePath(path);
         setFiles(sortRemoteFiles(items));
         setCurrentPath(normalized);
-        setPathDraft(normalized);
         if (uuid) pathCacheRef.current.set(uuid, normalized);
+        if (options?.recordHistory !== false) {
+          const stack = historyRef.current;
+          const idx = historyIndexRef.current;
+          if (stack[idx] !== normalized) {
+            const nextStack = [...stack.slice(0, idx + 1), normalized].slice(-50);
+            historyRef.current = nextStack;
+            historyIndexRef.current = nextStack.length - 1;
+          }
+          setHistoryNav({
+            back: historyIndexRef.current > 0,
+            forward: historyIndexRef.current < historyRef.current.length - 1,
+          });
+        }
         selectedPathsRef.current = new Set();
         setSelectedPath(null);
         setSearchResult(null);
@@ -303,12 +366,57 @@ const FileManagerPanel = ({
     },
     [fileService, t, uuid],
   );
+
+  const navigateBack = useCallback(() => {
+    if (historyIndexRef.current <= 0) return;
+    historyIndexRef.current -= 1;
+    const target = historyRef.current[historyIndexRef.current];
+    setHistoryNav({
+      back: historyIndexRef.current > 0,
+      forward: historyIndexRef.current < historyRef.current.length - 1,
+    });
+    if (target) void loadDirectory(target, { recordHistory: false });
+  }, [loadDirectory]);
+
+  const navigateForward = useCallback(() => {
+    if (historyIndexRef.current >= historyRef.current.length - 1) return;
+    historyIndexRef.current += 1;
+    const target = historyRef.current[historyIndexRef.current];
+    setHistoryNav({
+      back: historyIndexRef.current > 0,
+      forward: historyIndexRef.current < historyRef.current.length - 1,
+    });
+    if (target) void loadDirectory(target, { recordHistory: false });
+  }, [loadDirectory]);
+
+  const isCurrentBookmarked = Boolean(currentPath && bookmarks.includes(currentPath));
+  const toggleCurrentBookmark = useCallback(() => {
+    if (!currentPath) return;
+    setBookmarks((prev) => {
+      const exists = prev.includes(currentPath);
+      const next = exists
+        ? prev.filter((item) => item !== currentPath)
+        : [currentPath, ...prev].slice(0, 12);
+      saveBookmarks(uuid, next);
+      toast.success(
+        exists
+          ? t("file_manager.bookmark_removed", "Bookmark removed")
+          : t("file_manager.bookmark_added", "Directory bookmarked"),
+      );
+      return next;
+    });
+  }, [currentPath, t, uuid]);
+
   useEffect(() => {
     requestVersionRef.current += 1;
+    setBookmarks(loadBookmarks(uuid));
+    setPathEditing(false);
+    historyRef.current = [];
+    historyIndexRef.current = -1;
+    setHistoryNav({ back: false, forward: false });
     const cachedPath = uuid ? pathCacheRef.current.get(uuid) : null;
     if (cachedPath) {
       setCurrentPath(cachedPath);
-      setPathDraft(cachedPath);
       setFiles([]);
       selectedPathsRef.current = new Set();
       setSelectedPath(null);
@@ -317,7 +425,6 @@ const FileManagerPanel = ({
       return;
     }
     setCurrentPath("");
-    setPathDraft("");
     setFiles([]);
     selectedPathsRef.current = new Set();
     setSelectedPath(null);
@@ -327,7 +434,7 @@ const FileManagerPanel = ({
 
   const refreshCurrentDirectory = useCallback(async () => {
     const targetPath = normalizeRemotePath(currentPath || "/");
-    await loadDirectory(targetPath);
+    await loadDirectory(targetPath, { recordHistory: false });
   }, [currentPath, loadDirectory]);
 
   const refresh = useCallback(async () => {
@@ -777,6 +884,122 @@ const FileManagerPanel = ({
             ? t("file_manager.permissions", "Permissions")
             : t("file_manager.delete", "Delete");
 
+  const handlePanelKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (isEditableEventTarget(event.target)) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+
+      if (event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        navigateBack();
+        return;
+      }
+      if (event.altKey && event.key === "ArrowRight") {
+        event.preventDefault();
+        navigateForward();
+        return;
+      }
+      if (mod && key === "l") {
+        event.preventDefault();
+        setPathEditing(true);
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (visibleFiles.length === 0) return;
+        event.preventDefault();
+        const curIdx = selectedPath
+          ? visibleFiles.findIndex((item) => item.path === selectedPath)
+          : -1;
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const nextIdx =
+          curIdx < 0
+            ? event.key === "ArrowDown"
+              ? 0
+              : visibleFiles.length - 1
+            : Math.max(0, Math.min(visibleFiles.length - 1, curIdx + delta));
+        const nextFile = visibleFiles[nextIdx];
+        if (!nextFile) return;
+        if (event.shiftKey && lastSelectedIndexRef.current >= 0) {
+          const [start, end] =
+            nextIdx < lastSelectedIndexRef.current
+              ? [nextIdx, lastSelectedIndexRef.current]
+              : [lastSelectedIndexRef.current, nextIdx];
+          const next = new Set<string>();
+          for (let i = start; i <= end; i += 1) next.add(visibleFiles[i].path);
+          selectedPathsRef.current = next;
+          setSelectedPath(nextFile.path);
+        } else {
+          setSelectedOnly(nextFile.path);
+        }
+        const el = listRef.current?.querySelector<HTMLElement>(
+          `[data-file-path="${CSS.escape(nextFile.path)}"]`,
+        );
+        el?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (event.key === "Enter" && selectedFile) {
+        event.preventDefault();
+        void openFile(selectedFile);
+        return;
+      }
+      if (event.key === "Backspace" && currentPath && currentPath !== "/") {
+        event.preventDefault();
+        void loadDirectory(remoteDirname(currentPath));
+        return;
+      }
+      if (event.key === "F2" && selectedFile) {
+        event.preventDefault();
+        renameSelected();
+        return;
+      }
+      if (event.key === "Delete" && selectedFiles.length > 0) {
+        event.preventDefault();
+        setPendingDeleteFiles(selectedFiles);
+        return;
+      }
+      if (mod && key === "a") {
+        event.preventDefault();
+        const next = new Set(visibleFiles.map((item) => item.path));
+        selectedPathsRef.current = next;
+        setSelectedPath(visibleFiles[0]?.path ?? null);
+        return;
+      }
+      if (mod && (key === "c" || key === "x") && selectedFiles.length > 0) {
+        event.preventDefault();
+        const cut = key === "x";
+        beginClipboard(selectedFiles, cut);
+        toast.info(
+          cut
+            ? t("file_manager.cut_to_clipboard", { count: selectedFiles.length, defaultValue: `Cut ${selectedFiles.length} item(s)` })
+            : t("file_manager.copied_to_clipboard", { count: selectedFiles.length, defaultValue: `Copied ${selectedFiles.length} item(s)` }),
+        );
+        return;
+      }
+      if (event.key === "Escape") {
+        if (selectedFiles.length > 0) clearSelection();
+        else if (searchResult) setSearchResult(null);
+      }
+    },
+    [
+      beginClipboard,
+      clearSelection,
+      currentPath,
+      loadDirectory,
+      navigateBack,
+      navigateForward,
+      openFile,
+      renameSelected,
+      searchResult,
+      selectedFile,
+      selectedFiles,
+      selectedPath,
+      setSelectedOnly,
+      t,
+      visibleFiles,
+    ],
+  );
+
   if (!uuid) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-neutral-400">
@@ -801,12 +1024,7 @@ const FileManagerPanel = ({
       }}
       onClick={closeContextMenu}
       tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === "F2" && selectedFile) {
-          event.preventDefault();
-          renameSelected();
-        }
-      }}
+      onKeyDown={handlePanelKeyDown}
     >
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-white/[0.08] px-3">
         {serverOs ? (
@@ -825,9 +1043,43 @@ const FileManagerPanel = ({
         >
           {displayServerName}
         </span>
+        <button
+          type="button"
+          className={toolbarButton}
+          onPointerEnter={() => void preloadFileEditorDialog()}
+          onFocus={() => void preloadFileEditorDialog()}
+          onClick={() => {
+            setEditorFile(null);
+            setEditorLine(1);
+            setEditorOpen(true);
+          }}
+          title={t("terminal.tabs.open_workbench", "Open workbench")}
+          aria-label={t("terminal.tabs.open_workbench", "Open workbench")}
+        >
+          <Code2 size={15} className="text-[#55a7e0]" />
+        </button>
       </div>
 
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-white/[0.08] px-1.5">
+      {/* 导航栏：后退 / 前进 / 上级 + 可交互面包屑 + 目录收藏 + 刷新 */}
+      <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-white/[0.08] px-1.5">
+        <button
+          type="button"
+          onClick={navigateBack}
+          title={t("file_manager.back", "Back (Alt+Left)")}
+          className={toolbarButton}
+          disabled={!historyNav.back}
+        >
+          <ArrowLeft size={14} />
+        </button>
+        <button
+          type="button"
+          onClick={navigateForward}
+          title={t("file_manager.forward", "Forward (Alt+Right)")}
+          className={toolbarButton}
+          disabled={!historyNav.forward}
+        >
+          <ArrowRight size={14} />
+        </button>
         <button
           type="button"
           onClick={() => void loadDirectory(remoteDirname(currentPath))}
@@ -835,19 +1087,54 @@ const FileManagerPanel = ({
           className={toolbarButton}
           disabled={!currentPath || currentPath === "/"}
         >
-          <ArrowUp size={15} />
+          <ArrowUp size={14} />
         </button>
-        <input
-          value={pathDraft}
-          onChange={(event) => setPathDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && pathDraft.trim()) {
-              void loadDirectory(pathDraft.trim());
-            }
-          }}
-          className="h-7 min-w-0 flex-1 rounded-[4px] border border-white/15 bg-black/35 px-2 text-xs text-neutral-100 placeholder-neutral-500 outline-none focus:border-[#007acc]"
-          aria-label={t("file_manager.path", "Path")}
+        <PathBreadcrumbs
+          mode="browser"
+          path={currentPath || "/"}
+          editable
+          editing={pathEditing}
+          onEditingChange={setPathEditing}
+          listDirectory={fileService.list}
+          onNavigateDirectory={(dir) => void loadDirectory(dir)}
+          onSelectFile={(file) => void openFile(file)}
         />
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            <button
+              type="button"
+              className={`${toolbarButton} ${isCurrentBookmarked ? "!text-[#e5c07b]" : ""}`}
+              title={t("file_manager.bookmarks", "Bookmarks")}
+              aria-label={t("file_manager.bookmarks", "Bookmarks")}
+            >
+              <Bookmark size={14} className={isCurrentBookmarked ? "fill-current" : ""} />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content size="1" color="gray" highContrast>
+            <DropdownMenu.Item onSelect={toggleCurrentBookmark}>
+              <Star size={13} className={isCurrentBookmarked ? "fill-[#e5c07b] text-[#e5c07b]" : ""} />
+              {isCurrentBookmarked
+                ? t("file_manager.remove_bookmark", "Remove current bookmark")
+                : t("file_manager.add_bookmark", "Bookmark current directory")}
+            </DropdownMenu.Item>
+            {bookmarks.length > 0 && (
+              <>
+                <DropdownMenu.Separator />
+                {bookmarks.map((savedPath) => (
+                  <DropdownMenu.Item
+                    key={savedPath}
+                    onSelect={() => void loadDirectory(savedPath)}
+                  >
+                    <Folder size={13} className="text-[#dcb67a]" />
+                    <span className="max-w-[200px] truncate font-mono text-xs">
+                      {savedPath}
+                    </span>
+                  </DropdownMenu.Item>
+                ))}
+              </>
+            )}
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
         <button type="button" className={toolbarButton} onClick={() => void refresh()} title={t("common.refresh", "Refresh")}>
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
         </button>
@@ -866,10 +1153,8 @@ const FileManagerPanel = ({
         <button
           type="button"
           className={toolbarButton}
-          disabled={!selectedFile || selectedFile.is_dir}
-          onClick={() => {
-            if (selectedFile) downloadFile(selectedFile);
-          }}
+          disabled={!selectedFiles.some((item) => !item.is_dir)}
+          onClick={() => downloadFiles(selectedFiles)}
           title={t("file_manager.download", "Download")}
         >
           <Download size={15} />
@@ -884,6 +1169,60 @@ const FileManagerPanel = ({
         <button type="button" className={`${toolbarButton} hover:!text-[#f48771]`} disabled={selectedFiles.length === 0} onClick={() => setPendingDeleteFiles(selectedFiles)} title={t("file_manager.delete", "Delete")}>
           <Trash2 size={14} />
         </button>
+        <div className="ml-auto flex items-center gap-0.5">
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <button
+                type="button"
+                className={toolbarButton}
+                title={t("file_manager.sort", "Sort")}
+                aria-label={t("file_manager.sort", "Sort")}
+              >
+                <ArrowUpDown size={14} />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content size="1" color="gray" highContrast>
+              {(["name", "modified", "size"] as FileSortField[]).map((field) => (
+                <DropdownMenu.Item
+                  key={field}
+                  onSelect={() =>
+                    setSortConfig((prev) =>
+                      prev.field === field
+                        ? { field, direction: prev.direction === "asc" ? "desc" : "asc" }
+                        : { field, direction: field === "name" ? "asc" : "desc" },
+                    )
+                  }
+                >
+                  <span className="inline-flex w-3.5 items-center justify-center">
+                    {sortConfig.field === field ? <Check size={12} /> : null}
+                  </span>
+                  {field === "name"
+                    ? t("file_manager.sort_name", "Name")
+                    : field === "modified"
+                      ? t("file_manager.sort_modified", "Modified")
+                      : t("file_manager.sort_size", "Size")}
+                  {sortConfig.field === field && (
+                    <span className="ml-auto pl-2 text-[10px] opacity-65">
+                      {sortConfig.direction === "asc" ? "↑" : "↓"}
+                    </span>
+                  )}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+          <button
+            type="button"
+            className={toolbarButton}
+            onClick={() => setShowHidden((v) => !v)}
+            title={
+              showHidden
+                ? t("file_manager.hide_hidden", "Hide hidden files")
+                : t("file_manager.show_hidden", "Show hidden files")
+            }
+          >
+            {showHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+          </button>
+        </div>
         <input
           ref={uploadInputRef}
           type="file"
@@ -1071,8 +1410,10 @@ const FileManagerPanel = ({
               </div>
             )}
             <AnimatePresence initial={false}>
-            {files.map((file) => {
+            {visibleFiles.map((file) => {
               const selected = selectedPathsRef.current.has(file.path);
+              const isCut = Boolean(cutPathsSet?.has(file.path));
+              const isHidden = isHiddenFileName(file.name);
               return (
                 <motion.div
                   key={file.path}
@@ -1091,6 +1432,8 @@ const FileManagerPanel = ({
                   data-file-path={file.path}
                   draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
                   className={`group my-0.5 w-full flex h-11 min-w-0 items-center gap-2 rounded-[4px] px-2 transition-colors ${
+                    isCut ? "opacity-45" : isHidden ? "opacity-75" : ""
+                  } ${
                     selected ? "bg-white/[0.15]" : dragTarget?.kind === "directory" && dragTarget.path === file.path ? "bg-sky-500/20" : "hover:bg-white/[0.08]"
                   }`}
                   onDragStart={(event) => {
@@ -1112,7 +1455,11 @@ const FileManagerPanel = ({
                     clearInternalDrag();
                   }}
                   onDoubleClick={() => openFile(file)}
-                  onClick={(event) => { handleSelect(file, event); closeContextMenu(); }}
+                  onClick={(event) => {
+                    handleSelect(file, event);
+                    closeContextMenu();
+                    if (!file.is_dir) void preloadFileEditorDialog();
+                  }}
                   onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragTarget(null); }}
                   onDrop={(event) => {
                     if (file.is_dir) {
@@ -1130,11 +1477,19 @@ const FileManagerPanel = ({
                   }}
                   title={file.path}
                 >
-                  <span className="shrink-0">{fileIcon(file)}</span>
+                  <span className="shrink-0">
+                    <FileTypeIcon name={file.name} isDir={file.is_dir} size={17} />
+                  </span>
                   <div className="min-w-0 flex-1">
                   {renamingPath === file.path ? (
                     <input
                       autoFocus
+                      ref={(el) => {
+                        if (el && document.activeElement !== el) {
+                          el.focus();
+                          selectFilenameStem(el, file.is_dir);
+                        }
+                      }}
                       value={renameValue}
                       onChange={(event) => setRenameValue(event.target.value)}
                       onBlur={submitInlineRename}
@@ -1223,8 +1578,12 @@ const FileManagerPanel = ({
               );
             })}
             </AnimatePresence>
-            {!loading && files.length === 0 && (
-              <div className="px-4 py-10 text-center text-xs text-neutral-400">{t("file_manager.empty", "This directory is empty")}</div>
+            {!loading && visibleFiles.length === 0 && (
+              <div className="px-4 py-10 text-center text-xs text-neutral-400">
+                {searchQuery.trim()
+                  ? t("file_manager.filter_empty_hint", "No matching items in this folder — press Enter to search recursively")
+                  : t("file_manager.empty", "This directory is empty")}
+              </div>
             )}
           </Skeletonize>
         )}
@@ -1241,6 +1600,91 @@ const FileManagerPanel = ({
           />
         )}
       </div>
+
+      {/* 多选上下文悬浮操作胶囊：框选/多选 2 项以上时从底部弹簧浮起 */}
+      <AnimatePresence initial={false}>
+        {selectedFiles.length >= 2 && (
+          <motion.div
+            key="file-manager-bulk-bar"
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            transition={{
+              y: MOTION_SPRING.snappy,
+              scale: MOTION_SPRING.snappy,
+              opacity: MOTION_TRANSITION.fade,
+            }}
+            className="pointer-events-auto absolute inset-x-2 bottom-2 z-20 flex items-center gap-1 rounded-lg border border-white/[0.14] bg-[#181818]/92 px-2.5 py-1.5 text-xs text-neutral-100 shadow-2xl backdrop-blur-md"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="mr-auto inline-flex items-center gap-1 font-medium tabular-nums text-neutral-200">
+              <AnimatedNumber value={selectedFiles.length} />
+              <span className="text-[11px] text-neutral-400">
+                {t("file_manager.selected_items", "selected")}
+              </span>
+            </span>
+            {selectedFiles.some((item) => !item.is_dir) && (
+              <button
+                type="button"
+                onClick={() => downloadFiles(selectedFiles)}
+                title={t("file_manager.download", "Download")}
+                className={toolbarButton}
+              >
+                <Download size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                beginClipboard(selectedFiles, false);
+                toast.info(
+                  t("file_manager.copied_to_clipboard", {
+                    count: selectedFiles.length,
+                    defaultValue: `Copied ${selectedFiles.length} item(s)`,
+                  }),
+                );
+              }}
+              title={t("file_manager.copy", "Copy")}
+              className={toolbarButton}
+            >
+              <ClipboardCopy size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                beginClipboard(selectedFiles, true);
+                toast.info(
+                  t("file_manager.cut_to_clipboard", {
+                    count: selectedFiles.length,
+                    defaultValue: `Cut ${selectedFiles.length} item(s)`,
+                  }),
+                );
+              }}
+              title={t("file_manager.cut", "Cut")}
+              className={toolbarButton}
+            >
+              <Scissors size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingDeleteFiles(selectedFiles)}
+              title={t("file_manager.delete", "Delete")}
+              className={`${toolbarButton} text-[#f48771] hover:!bg-[#f48771]/15 hover:!text-[#ff9c8a]`}
+            >
+              <Trash2 size={14} />
+            </button>
+            <div className="mx-0.5 h-4 w-px bg-white/15" />
+            <button
+              type="button"
+              onClick={clearSelection}
+              title={t("common.cancel", "Cancel")}
+              className={toolbarButton}
+            >
+              <X size={13} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence initial={false}>
         {loading && (
@@ -1298,20 +1742,30 @@ const FileManagerPanel = ({
         }}
       />
       {editorOpen && (
-        <FileEditorDialog
-          open
-          uuid={uuid}
-          serverName={serverName}
-          serverOs={serverOs}
-          initialFile={editorFile}
-          initialLine={editorLine}
-          refreshToken={refreshToken}
-          fontFamily={terminalSettings?.fontFamily}
-          terminalSettings={terminalSettings}
-          onOpenChange={setEditorOpen}
-          onSaved={() => void refreshCurrentDirectory()}
-          onChanged={() => void refreshCurrentDirectory()}
-        />
+        <Suspense
+          fallback={
+            <WorkbenchLoadingShell
+              title={editorFile?.path || serverName}
+              onClose={() => setEditorOpen(false)}
+            />
+          }
+        >
+          <FileEditorDialog
+            open
+            uuid={uuid}
+            serverName={serverName}
+            serverOs={serverOs}
+            initialFile={editorFile}
+            initialLine={editorLine}
+            initialDirectory={currentPath || "/"}
+            refreshToken={refreshToken}
+            fontFamily={terminalSettings?.fontFamily}
+            terminalSettings={terminalSettings}
+            onOpenChange={setEditorOpen}
+            onSaved={() => void refreshCurrentDirectory()}
+            onChanged={() => void refreshCurrentDirectory()}
+          />
+        </Suspense>
       )}
       <FileContextMenu
         open={contextMenuOpen}

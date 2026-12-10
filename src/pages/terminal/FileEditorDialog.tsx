@@ -1,5 +1,4 @@
 import Loading from "@/components/loading";
-import Editor, { type OnMount } from "@monaco-editor/react";
 import { DropdownMenu } from "@radix-ui/themes";
 import {
   DndContext,
@@ -17,14 +16,24 @@ import {
 import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  ArrowUpDown,
   Braces,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  Clock,
   Code2,
   Copy,
   Clipboard,
+  Crosshair,
   Download,
+  Eye,
+  EyeOff,
+  FilePlus2,
+  Files,
   FileText,
+  Filter,
+  FolderPlus,
   ListTree,
   Maximize2,
   Minimize2,
@@ -33,16 +42,22 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Redo2,
+  RefreshCw,
   RotateCcw,
   Save,
   SaveAll,
   Scissors,
+  Search,
   SquareStack,
+  SquareTerminal,
   Check,
   Undo2,
+  WrapText,
   X,
 } from "lucide-react";
 import {
+  Suspense,
+  lazy,
   memo,
   useCallback,
   useEffect,
@@ -73,7 +88,12 @@ import {
   useContextMenu,
   type ContextMenuItemConfig,
 } from "./FileContextMenu";
-import RemoteFileTree from "./RemoteFileTree";
+import RemoteFileTree, { type RemoteFileTreeHandle } from "./RemoteFileTree";
+import PathBreadcrumbs from "./PathBreadcrumbs";
+import WorkbenchQuickOpen from "./WorkbenchQuickOpen";
+import WorkbenchSearchPanel from "./WorkbenchSearchPanel";
+import { FileTypeIcon } from "./fileIcons";
+import type { FileSortConfig, FileSortField } from "./fileBrowserUtils";
 import ConfirmDialog from "./ConfirmDialog";
 import { normalizeRemotePath } from "./fileManagerApi";
 import { useRemoteFileUpload } from "./useRemoteFileUpload";
@@ -99,7 +119,10 @@ import {
   type RemoteFileInfo,
   type RemoteTextEncoding,
 } from "./fileManagerApi";
-import { monaco } from "./monacoSetup";
+import type { MonacoEditorHandle } from "./MonacoCodeEditor";
+import { disposeMonacoModelsIfLoaded, preloadMonacoEditor } from "./preloadWorkbench";
+
+const LazyMonacoCodeEditor = lazy(preloadMonacoEditor);
 
 type DocumentKind = FilePreviewKind | "too-large" | "error";
 
@@ -132,6 +155,8 @@ interface FileEditorDialogProps {
   serverOs?: string;
   initialFile: RemoteFileInfo | null;
   initialLine?: number;
+  /** 仅打开目录工作区时默认在资源管理器展开该路径 */
+  initialDirectory?: string | null;
   refreshToken?: number;
   fontFamily?: string;
   terminalSettings?: TerminalSettings;
@@ -196,6 +221,7 @@ const OPEN_WITH_MODES: Array<{
   fallback: string;
 }> = [
   { kind: "text", i18nKey: "file_manager.editor.open_with_modes.text", fallback: "Text" },
+  { kind: "html", i18nKey: "file_manager.editor.open_with_modes.html", fallback: "HTML Preview" },
   { kind: "image", i18nKey: "file_manager.editor.open_with_modes.image", fallback: "Image" },
   { kind: "audio", i18nKey: "file_manager.editor.open_with_modes.audio", fallback: "Audio" },
   { kind: "video", i18nKey: "file_manager.editor.open_with_modes.video", fallback: "Video" },
@@ -211,6 +237,37 @@ interface EditorTabItemProps {
   onRequestClose: (path: string) => void;
   onContextMenu: (event: ReactMouseEvent<HTMLDivElement>, path: string) => void;
 }
+
+const RECENT_FILES_KEY_PREFIX = "komari:workbench:recent:v1:";
+const MAX_RECENT_FILES = 16;
+
+function loadRecentFiles(uuid: string): string[] {
+  if (!uuid || typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`${RECENT_FILES_KEY_PREFIX}${uuid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string").slice(0, MAX_RECENT_FILES)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentFiles(uuid: string, paths: string[]) {
+  if (!uuid || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `${RECENT_FILES_KEY_PREFIX}${uuid}`,
+      JSON.stringify(paths.slice(0, MAX_RECENT_FILES)),
+    );
+  } catch {
+    // 忽略隐私模式或配额限制
+  }
+}
+
+type SidebarView = "explorer" | "search";
 
 const EditorTabItem = ({
   document,
@@ -258,6 +315,12 @@ const EditorTabItem = ({
       {...attributes}
       {...listeners}
       onClick={() => onActivate(document.path)}
+      onAuxClick={(event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          onRequestClose(document.path);
+        }
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         onContextMenu(event, document.path);
@@ -271,12 +334,14 @@ const EditorTabItem = ({
       ) : document.kind === "too-large" ? (
         <Braces size={14} className="shrink-0 text-[#d19a66]" />
       ) : (
-        <FileText size={14} className="shrink-0 text-[#8da9c4]" />
+        <FileTypeIcon name={document.name} size={14} />
       )}
-      <span className="min-w-0 flex-1 truncate">{document.name}</span>
+      <span className={`min-w-0 flex-1 truncate ${dirty ? "text-[#e5c07b]" : ""}`}>
+        {document.name}
+      </span>
       <button
         type="button"
-        className="flex h-5 w-5 shrink-0 items-center justify-center hover:bg-[#3a3d41]"
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] hover:bg-[#3a3d41]"
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
@@ -284,7 +349,17 @@ const EditorTabItem = ({
         }}
         title={t("file_manager.editor.close_file", "Close File")}
       >
-        {dirty ? <span className="h-2 w-2 rounded-full bg-[#d7d7d7]" /> : <X size={13} />}
+        {dirty ? (
+          <>
+            <span className="h-2 w-2 rounded-full bg-[#e5c07b] group-hover:hidden" />
+            <X size={13} className="hidden group-hover:block" />
+          </>
+        ) : (
+          <X
+            size={13}
+            className={active ? "opacity-80 hover:opacity-100" : "opacity-0 group-hover:opacity-80"}
+          />
+        )}
       </button>
     </div>
   );
@@ -362,22 +437,29 @@ const buildOutlineTree = (items: OutlineItem[]): OutlineNode[] => {
 interface CursorPosition {
   line: number;
   column: number;
+  selectedChars: number;
 }
 
 interface CursorStore {
   getSnapshot: () => CursorPosition;
-  set: (line: number, column: number) => void;
+  set: (line: number, column: number, selectedChars?: number) => void;
   subscribe: (listener: () => void) => () => void;
 }
 
 function createCursorStore(): CursorStore {
-  let current: CursorPosition = { line: 1, column: 1 };
+  let current: CursorPosition = { line: 1, column: 1, selectedChars: 0 };
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => current,
-    set: (line: number, column: number) => {
-      if (current.line === line && current.column === column) return;
-      current = { line, column };
+    set: (line: number, column: number, selectedChars = current.selectedChars) => {
+      if (
+        current.line === line &&
+        current.column === column &&
+        current.selectedChars === selectedChars
+      ) {
+        return;
+      }
+      current = { line, column, selectedChars };
       listeners.forEach((listener) => listener());
     },
     subscribe: (listener: () => void) => {
@@ -389,7 +471,7 @@ function createCursorStore(): CursorStore {
   };
 }
 
-// 仅状态栏行/列指示器订阅光标位置，避免每次键入或移动光标重渲染整个 2300 行编辑器弹窗
+// 仅状态栏行/列指示器订阅光标位置，避免每次键入或移动光标重渲染整个编辑器弹窗
 const EditorCursorStatus = memo(function EditorCursorStatus({
   store,
   onClick,
@@ -399,15 +481,22 @@ const EditorCursorStatus = memo(function EditorCursorStatus({
   onClick: () => void;
   title: string;
 }) {
+  const { t } = useTranslation();
   const cursor = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return (
     <button
       type="button"
-      className="mr-2 h-6 shrink-0 whitespace-nowrap border-0 bg-transparent px-1 text-[11px] text-white hover:bg-black/25"
+      className="mr-2 h-6 shrink-0 whitespace-nowrap border-0 bg-transparent px-1 text-[11px] tabular-nums text-white hover:bg-black/25"
       onClick={onClick}
       title={title}
     >
       Ln {cursor.line}, Col {cursor.column}
+      {cursor.selectedChars > 0
+        ? ` (${t("file_manager.editor.selected_chars", {
+            count: cursor.selectedChars,
+            defaultValue: `${cursor.selectedChars} selected`,
+          })})`
+        : ""}
     </button>
   );
 });
@@ -419,6 +508,7 @@ const FileEditorDialog = ({
   serverOs,
   initialFile,
   initialLine = 1,
+  initialDirectory = null,
   refreshToken = 0,
   fontFamily: fontFamilyProp,
   terminalSettings: terminalSettingsProp,
@@ -457,7 +547,16 @@ const FileEditorDialog = ({
   const [savingPaths, setSavingPaths] = useState<Set<string>>(new Set());
   const [fullscreen, setFullscreen] = useState(false);
   const [showExplorer, setShowExplorer] = useState(true);
+  const [sidebarView, setSidebarView] = useState<SidebarView>("explorer");
+  const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
+  const [showOpenEditors, setShowOpenEditors] = useState(true);
+  const [showHiddenFiles, setShowHiddenFiles] = useState(true);
+  const [treeSort, setTreeSort] = useState<FileSortConfig>({ field: "name", direction: "asc" });
+  const [treeFilterOpen, setTreeFilterOpen] = useState(false);
+  const [treeFilter, setTreeFilter] = useState("");
+  const [recentFiles, setRecentFiles] = useState<string[]>(() => loadRecentFiles(uuid));
   const [showOutline, setShowOutline] = useState(true);
+  const [outlineFilter, setOutlineFilter] = useState("");
   const [outlineCollapsed, setOutlineCollapsed] = useState<Set<string>>(new Set());
   const [showMinimap, setShowMinimap] = useState(true);
   const [wordWrap, setWordWrap] = useState(false);
@@ -466,16 +565,16 @@ const FileEditorDialog = ({
   const [textContextMenu, setTextContextMenu] = useState<ContextMenuPosition | null>(null);
   const [statusMenuKind, setStatusMenuKind] = useState<StatusMenuKind | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
-  const [quickOpenQuery, setQuickOpenQuery] = useState("");
-  const [quickOpenSuggestions, setQuickOpenSuggestions] = useState<string[]>([]);
+  const [quickOpenInitialQuery, setQuickOpenInitialQuery] = useState("");
   const [positionOpen, setPositionOpen] = useState(false);
   const [positionLine, setPositionLine] = useState("1");
   const [positionColumn, setPositionColumn] = useState("1");
-  const quickOpenTokenRef = useRef(0);
   const [officePreviewSrc, setOfficePreviewSrc] = useState<string | null>(null);
   const [officePreviewError, setOfficePreviewError] = useState<string | null>(null);
+  const [htmlPreviewNonce, setHtmlPreviewNonce] = useState(0);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalMounted, setTerminalMounted] = useState(false);
+  const treeRef = useRef<RemoteFileTreeHandle | null>(null);
   useEffect(() => {
     if (terminalOpen) {
       setTerminalMounted(true);
@@ -484,11 +583,24 @@ const FileEditorDialog = ({
   useEffect(() => {
     setTerminalOpen(false);
     setTerminalMounted(false);
+    setRecentFiles(loadRecentFiles(uuid));
+    setTreeFilter("");
+    setTreeFilterOpen(false);
+    setOutlineFilter("");
   }, [uuid]);
-  const [explorerWidth, setExplorerWidth] = useState(230);
-  const [outlineWidth, setOutlineWidth] = useState(220);
+  const [explorerWidth, setExplorerWidth] = useState(250);
+  const [outlineWidth, setOutlineWidth] = useState(230);
   const cursorStore = useMemo(() => createCursorStore(), []);
-  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const editorRef = useRef<MonacoEditorHandle | null>(null);
+  const pendingRevealLineRef = useRef<number>(1);
+  // 工作台外壳打开后在空闲时后台预热 Monaco，避免阻塞首屏打开，同时让用户点开文本文件时几乎秒开
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      void preloadMonacoEditor();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [open]);
   const programmaticEditorValueRef = useRef<string | null>(null);
   const documentsRef = useRef<EditorDocument[]>([]);
   const activePathRef = useRef<string | null>(null);
@@ -535,41 +647,33 @@ const FileEditorDialog = ({
         : [],
     [activeDocument],
   );
-  const outlineTree = useMemo(() => buildOutlineTree(outline), [outline]);
-  useEffect(() => {
-    if (!open || !quickOpenOpen) {
-      setQuickOpenSuggestions([]);
-      return;
-    }
-    const normalized = normalizeRemotePath(quickOpenQuery || "/");
-    const directory = normalized.endsWith("/")
-      ? normalized
-      : remoteDirname(normalized);
-    const token = ++quickOpenTokenRef.current;
-    const timer = window.setTimeout(async () => {
-      try {
-        const items = await fileService.list(directory);
-        if (token !== quickOpenTokenRef.current) return;
-        const fragment = normalized.endsWith("/")
-          ? ""
-          : remoteBasename(normalized).toLowerCase();
-        const filtered = items
-          .filter((item) => !fragment || item.name.toLowerCase().includes(fragment))
-          .sort((left, right) => Number(right.is_dir) - Number(left.is_dir) || left.name.localeCompare(right.name));
-        const directories = filtered.filter((item) => item.is_dir);
-        const files = filtered.filter((item) => !item.is_dir);
-        const candidates = fragment
-          ? [...files, ...directories].slice(0, 24)
-          : [...directories.slice(0, 16), ...files.slice(0, 8)].slice(0, 24);
-        setQuickOpenSuggestions(candidates.map((item) => (item.is_dir ? `${item.path}/` : item.path)));
-      } catch {
-        if (token === quickOpenTokenRef.current) {
-          setQuickOpenSuggestions([]);
-        }
-      }
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [fileService, open, quickOpenOpen, quickOpenQuery, uuid]);
+  const filteredOutline = useMemo(() => {
+    const q = outlineFilter.trim().toLowerCase();
+    if (!q) return outline;
+    return outline.filter((item) => item.label.toLowerCase().includes(q));
+  }, [outline, outlineFilter]);
+  const outlineTree = useMemo(() => buildOutlineTree(filteredOutline), [filteredOutline]);
+
+  const recordRecentFile = useCallback(
+    (path: string) => {
+      const normalized = normalizeRemotePath(path);
+      if (!normalized || normalized === "/") return;
+      setRecentFiles((current) => {
+        const next = [normalized, ...current.filter((item) => item !== normalized)].slice(
+          0,
+          MAX_RECENT_FILES,
+        );
+        saveRecentFiles(uuid, next);
+        return next;
+      });
+    },
+    [uuid],
+  );
+
+  const openQuickPalette = useCallback((initial = "") => {
+    setQuickOpenInitialQuery(initial);
+    setQuickOpenOpen(true);
+  }, []);
 
   useEffect(() => {
     setOutlineCollapsed(new Set());
@@ -580,7 +684,7 @@ const FileEditorDialog = ({
    * Guarded by a per-path monotonic token so switching viewer modes mid-flight drops stale reads.
    */
   const loadDocumentAsText = useCallback(
-    async (path: string, line = 1) => {
+    async (path: string, line = 1, targetKind: "text" | "html" = "text") => {
       const token = (openModeRequestTokenRef.current.get(path) ?? 0) + 1;
       openModeRequestTokenRef.current.set(path, token);
       try {
@@ -601,7 +705,7 @@ const FileEditorDialog = ({
                   contentType: result.content_type,
                   encoding,
                   sourceBytes,
-                  kind: "text",
+                  kind: targetKind,
                   language: item.sourceBytes ? item.language : languageFromPath(path),
                   size: result.size,
                   loading: false,
@@ -610,10 +714,10 @@ const FileEditorDialog = ({
               : item,
           ),
         );
-        if (activePathRef.current === path) {
+        if (targetKind === "text" && activePathRef.current === path) {
+          pendingRevealLineRef.current = line;
           window.setTimeout(() => {
-            editorRef.current?.revealLineInCenter(line);
-            editorRef.current?.setPosition({ lineNumber: line, column: 1 });
+            editorRef.current?.revealLine(line, 1);
           }, 60);
         }
       } catch (error) {
@@ -659,12 +763,13 @@ const FileEditorDialog = ({
         return;
       }
       if (openingPathsRef.current.has(file.path)) return;
+      recordRecentFile(file.path);
       const existing = documentsRef.current.find((document) => document.path === file.path);
       if (existing) {
         setActivePath(file.path);
+        pendingRevealLineRef.current = line;
         window.setTimeout(() => {
-          editorRef.current?.revealLineInCenter(line);
-          editorRef.current?.setPosition({ lineNumber: line, column: 1 });
+          editorRef.current?.revealLine(line, 1);
         }, 0);
         return;
       }
@@ -726,7 +831,7 @@ const FileEditorDialog = ({
         openingPathsRef.current.delete(file.path);
       }
     },
-    [fileService, loadDocumentAsText, t],
+    [fileService, loadDocumentAsText, recordRecentFile, t],
   );
 
   useEffect(() => {
@@ -758,7 +863,7 @@ const FileEditorDialog = ({
       const document = documentsRef.current.find((item) => item.path === path);
       if (
         !document ||
-        (document.kind !== "text" && document.content === document.savedContent)
+        (document.kind !== "text" && document.kind !== "html" && document.content === document.savedContent)
       ) {
         return true;
       }
@@ -828,10 +933,7 @@ const FileEditorDialog = ({
 
   const disposeDocumentModels = useCallback(
     (paths: string[]) => {
-      for (const path of paths) {
-        const model = monaco.editor.getModel(monaco.Uri.parse(`${uuid}:${path}`));
-        model?.dispose();
-      }
+      disposeMonacoModelsIfLoaded(paths.map((path) => `${uuid}:${path}`));
     },
     [uuid],
   );
@@ -1084,8 +1186,18 @@ const FileEditorDialog = ({
           key: "save",
           label: t("file_manager.editor.save", "Save"),
           icon: <Save size={14} />,
-          disabled: document.kind !== "text" || !dirty,
+          disabled: (document.kind !== "text" && document.kind !== "html") || !dirty,
           onSelect: () => void saveDocument(path),
+        },
+        {
+          key: "reveal-in-explorer",
+          label: t("file_manager.editor.reveal_in_explorer", "Reveal in Explorer"),
+          icon: <Crosshair size={14} />,
+          onSelect: () => {
+            setShowExplorer(true);
+            setSidebarView("explorer");
+            treeRef.current?.reveal(path);
+          },
         },
         {
           key: "download",
@@ -1123,6 +1235,24 @@ const FileEditorDialog = ({
               disabled: index === current.length - 1,
               onSelect: () => requestCloseMode(path, "right"),
             },
+            {
+              key: "close-saved",
+              label: t("file_manager.editor.close_saved", "Close Saved"),
+              separatorBefore: true,
+              disabled: !current.some((doc) => doc.content === doc.savedContent),
+              onSelect: () =>
+                requestCloseDocuments(
+                  current
+                    .filter((doc) => doc.content === doc.savedContent)
+                    .map((doc) => doc.path),
+                ),
+            },
+            {
+              key: "close-all",
+              label: t("file_manager.editor.close_all", "Close All"),
+              onSelect: () =>
+                requestCloseDocuments(current.map((doc) => doc.path)),
+            },
           ],
         },
         {
@@ -1134,7 +1264,7 @@ const FileEditorDialog = ({
         },
       ];
     },
-    [copyDocumentPath, downloadDocument, requestCloseDocument, requestCloseMode, saveDocument, t],
+    [copyDocumentPath, downloadDocument, requestCloseDocument, requestCloseDocuments, requestCloseMode, saveDocument, t],
   );
 
   const switchDocument = useCallback((direction: number) => {
@@ -1145,65 +1275,33 @@ const FileEditorDialog = ({
     setActivePath(current[next].path);
   }, []);
 
-  const switchDocumentRef = useRef<(direction: number) => void>(() => {});
   const editorStateRef = useRef({ hasSelection: false, canUndo: false, canRedo: false });
   saveActiveRef.current = () => void saveActive();
   saveAllRef.current = () => void saveAll();
-  switchDocumentRef.current = switchDocument;
-
-  const updateEditorState = useCallback(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const model = editor.getModel();
-    editorStateRef.current = {
-      hasSelection: !editor.getSelection()?.isEmpty(),
-      canUndo: typeof model?.canUndo === "function" ? model.canUndo() : false,
-      canRedo: typeof model?.canRedo === "function" ? model.canRedo() : false,
-    };
-  }, []);
-
-  const handleEditorMount = useCallback<OnMount>((editor) => {
-    editorRef.current = editor;
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveActiveRef.current());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyS, () => saveAllRef.current());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Tab, () => switchDocumentRef.current(1));
-    editor.onDidChangeCursorPosition((event) => {
-      cursorStore.set(event.position.lineNumber, event.position.column);
-    });
-    editor.onDidChangeCursorSelection(updateEditorState);
-    editor.onDidChangeModelContent(updateEditorState);
-    updateEditorState();
-    const editorDom = editor.getDomNode();
-    const handleContextMenu = (event: MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      updateEditorState();
-      setTextContextMenu({ x: event.clientX, y: event.clientY });
-    };
-    editorDom?.addEventListener("contextmenu", handleContextMenu);
-    editor.onDidDispose(() => {
-      editorDom?.removeEventListener("contextmenu", handleContextMenu);
-    });
-  }, [cursorStore, updateEditorState]);
 
   const runEditorCommand = useCallback((commandId: string) => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    editor.focus();
-    editor.trigger("context-menu", commandId, null);
+    editorRef.current?.triggerAction("context-menu", commandId, true);
     setTextContextMenu(null);
   }, []);
 
-  const openQuickPath = useCallback(async (path: string) => {
+  const openQuickPath = useCallback(async (path: string, line = 1) => {
     const normalized = normalizeRemotePath(path.trim());
     if (!normalized || normalized === "/") return;
     try {
       const file = await fileService.stat(normalized);
-      await openFile(file);
+      await openFile(file, line);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("file_manager.load_failed", "Failed to load file"));
     }
   }, [fileService, openFile, t]);
+
+  const jumpToLine = useCallback(
+    (requestedLine: number, requestedColumn = 1) => {
+      pendingRevealLineRef.current = requestedLine;
+      editorRef.current?.revealLine(requestedLine, requestedColumn, true);
+    },
+    [],
+  );
 
   const openPositionDialog = useCallback(() => {
     const current = cursorStore.getSnapshot();
@@ -1213,20 +1311,12 @@ const FileEditorDialog = ({
   }, [cursorStore]);
 
   const submitPosition = useCallback(() => {
-    const editor = editorRef.current;
-    const model = editor?.getModel();
-    if (!editor || !model) return;
     const requestedLine = Number.parseInt(positionLine, 10);
     const requestedColumn = Number.parseInt(positionColumn, 10);
     if (!Number.isFinite(requestedLine) || !Number.isFinite(requestedColumn)) return;
-    const lineNumber = Math.min(Math.max(1, requestedLine), model.getLineCount());
-    const column = Math.min(Math.max(1, requestedColumn), model.getLineMaxColumn(lineNumber));
-    editor.setPosition({ lineNumber, column });
-    editor.revealPositionInCenter({ lineNumber, column });
-    editor.focus();
-    cursorStore.set(lineNumber, column);
+    jumpToLine(requestedLine, requestedColumn);
     setPositionOpen(false);
-  }, [cursorStore, positionColumn, positionLine]);
+  }, [jumpToLine, positionColumn, positionLine]);
 
   const buildTextContextMenuItems = useCallback((): ContextMenuItemConfig[] => {
     const { hasSelection, canUndo, canRedo } = editorStateRef.current;
@@ -1292,8 +1382,7 @@ const FileEditorDialog = ({
     setDocuments((current) =>
       current.map((document) => (document.path === path ? { ...document, language } : document)),
     );
-    const model = editorRef.current?.getModel();
-    if (model) monaco.editor.setModelLanguage(model, language);
+    editorRef.current?.setLanguage(language);
   }, []);
 
   const openWithKind = useCallback(
@@ -1303,7 +1392,7 @@ const FileEditorDialog = ({
       const doc = documentsRef.current.find((item) => item.path === path);
       if (!doc || doc.kind === targetKind) return;
 
-      if (targetKind !== "text") {
+      if (targetKind !== "text" && targetKind !== "html") {
         openModeRequestTokenRef.current.set(
           path,
           (openModeRequestTokenRef.current.get(path) ?? 0) + 1,
@@ -1326,7 +1415,7 @@ const FileEditorDialog = ({
         setDocuments((current) =>
           current.map((item) =>
             item.path === path
-              ? { ...item, kind: "text", loading: false, errorMessage: undefined }
+              ? { ...item, kind: targetKind, loading: false, errorMessage: undefined }
               : item,
           ),
         );
@@ -1352,7 +1441,7 @@ const FileEditorDialog = ({
           item.path === path
             ? {
                 ...item,
-                kind: "text",
+                kind: targetKind,
                 language: languageFromPath(item.path),
                 loading: true,
                 errorMessage: undefined,
@@ -1360,14 +1449,14 @@ const FileEditorDialog = ({
             : item,
         ),
       );
-      await loadDocumentAsText(path);
+      await loadDocumentAsText(path, 1, targetKind);
     },
     [loadDocumentAsText, t],
   );
 
   const reopenDocumentWithEncoding = useCallback((path: string, encoding: RemoteTextEncoding) => {
     const document = documentsRef.current.find((item) => item.path === path);
-    if (!document || document.kind !== "text" || !document.sourceBytes) return;
+    if (!document || (document.kind !== "text" && document.kind !== "html") || !document.sourceBytes) return;
     try {
       const content = decodeRemoteTextBytes(document.sourceBytes, encoding);
       setDocuments((current) =>
@@ -1379,7 +1468,7 @@ const FileEditorDialog = ({
       );
       if (activePathRef.current === path) {
         programmaticEditorValueRef.current = content;
-        editorRef.current?.getModel()?.setValue(content);
+        editorRef.current?.setValue(content);
         window.queueMicrotask(() => {
           if (programmaticEditorValueRef.current === content) {
             programmaticEditorValueRef.current = null;
@@ -1395,7 +1484,7 @@ const FileEditorDialog = ({
     const path = activePathRef.current;
     if (!path) return;
     const document = documentsRef.current.find((item) => item.path === path);
-    if (!document || document.kind !== "text") return;
+    if (!document || (document.kind !== "text" && document.kind !== "html")) return;
     if (document.content !== document.savedContent) {
       setPendingEncodingReopen({ path, encoding });
       return;
@@ -1451,7 +1540,7 @@ const FileEditorDialog = ({
             }
           },
         }));
-      const encodingDisabled = !activeDocument || activeDocument.kind !== "text";
+      const encodingDisabled = !activeDocument || (activeDocument.kind !== "text" && activeDocument.kind !== "html");
       return [
         {
           key: "encoding-reopen",
@@ -1498,37 +1587,79 @@ const FileEditorDialog = ({
   }, []);
 
   useEffect(() => {
+    if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        (event.key === "`" || event.code === "Backquote")
-      ) {
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (mod && (event.key === "`" || event.code === "Backquote")) {
         event.preventDefault();
         event.stopPropagation();
         setTerminalOpen((value) => !value);
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
-        const inEditorTerminal =
-          event.target instanceof HTMLElement &&
-          Boolean(event.target.closest(".km-editor-terminal-panel"));
-        if (inEditorTerminal) {
-          return;
-        }
+      const inEditorTerminal =
+        event.target instanceof HTMLElement &&
+        Boolean(event.target.closest(".km-editor-terminal-panel"));
+      if (inEditorTerminal) {
+        return;
+      }
+      if (mod && !event.shiftKey && key === "s") {
         event.preventDefault();
-        setQuickOpenQuery(activePathRef.current ?? "");
-        setQuickOpenOpen(true);
+        event.stopPropagation();
+        saveActiveRef.current();
+        return;
+      }
+      if (mod && event.shiftKey && key === "s") {
+        event.preventDefault();
+        event.stopPropagation();
+        saveAllRef.current();
+        return;
+      }
+      if (mod && !event.shiftKey && key === "p") {
+        event.preventDefault();
+        openQuickPalette("");
+        return;
+      }
+      if (mod && !event.shiftKey && key === "g") {
+        event.preventDefault();
+        openQuickPalette(":");
+        return;
+      }
+      if (mod && event.shiftKey && key === "o") {
+        event.preventDefault();
+        openQuickPalette("@");
+        return;
+      }
+      if (mod && !event.shiftKey && key === "b") {
+        event.preventDefault();
+        setShowExplorer((value) => !value);
+        return;
+      }
+      if (mod && event.shiftKey && key === "f") {
+        event.preventDefault();
+        setShowExplorer(true);
+        setSidebarView("search");
+        setSearchFocusTrigger((n) => n + 1);
+        return;
+      }
+      if (mod && event.shiftKey && key === "e") {
+        event.preventDefault();
+        setShowExplorer(true);
+        setSidebarView("explorer");
+        return;
+      }
+      if (event.altKey && !mod && key === "w" && activePathRef.current) {
+        event.preventDefault();
+        requestCloseDocument(activePathRef.current);
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, []);
+  }, [open, openQuickPalette, requestCloseDocument]);
 
 
   const revealOutlineItem = useCallback((item: OutlineItem) => {
-    editorRef.current?.revealLineInCenter(item.line);
-    editorRef.current?.setPosition({ lineNumber: item.line, column: 1 });
-    editorRef.current?.focus();
+    editorRef.current?.revealLine(item.line, 1, true);
   }, []);
 
   const toggleOutlineNode = useCallback((key: string) => {
@@ -1544,8 +1675,7 @@ const FileEditorDialog = ({
   }, []);
 
   const triggerEditorAction = (action: "undo" | "redo") => {
-    editorRef.current?.trigger("toolbar", action, null);
-    editorRef.current?.focus();
+    editorRef.current?.triggerAction("toolbar", action, true);
   };
 
   const getDockMaxWidth = useCallback((side: DockSide) => {
@@ -1787,14 +1917,24 @@ const FileEditorDialog = ({
                   <SaveAll size={14} /> {t("file_manager.editor.save_all", "Save All")}
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
-                <DropdownMenu.Item onSelect={() => activePath && requestCloseDocument(activePath)}>
+                <DropdownMenu.Item onSelect={() => activePath && requestCloseDocument(activePath)} shortcut="Alt+W">
                   {t("file_manager.editor.close_file", "Close File")}
                 </DropdownMenu.Item>
-                <DropdownMenu.Item onSelect={() => {
-                  setQuickOpenQuery(activePath ?? "");
-                  setQuickOpenOpen(true);
-                }}>
+                <DropdownMenu.Item onSelect={() => openQuickPalette("")} shortcut="Ctrl+P">
                   {t("file_manager.editor.go_to", "Go to File")}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => openQuickPalette(":")} shortcut="Ctrl+G">
+                  {t("file_manager.editor.go_to_position", "Go to Line/Column")}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  onSelect={() => {
+                    setShowExplorer(true);
+                    setSidebarView("search");
+                    setSearchFocusTrigger((n) => n + 1);
+                  }}
+                  shortcut="Ctrl+Shift+F"
+                >
+                  {t("file_manager.editor.search_in_files", "Search in Files")}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
@@ -1843,7 +1983,12 @@ const FileEditorDialog = ({
             <div className="mx-1 h-4 w-px bg-[#3a3a3a]" />
             <button
               className={editorIconButton}
-              disabled={!activeDocument || activeDocument.kind !== "text" || activeDocument.content === activeDocument.savedContent || savingPaths.has(activeDocument.path)}
+              disabled={
+                !activeDocument ||
+                (activeDocument.kind !== "text" && activeDocument.kind !== "html") ||
+                activeDocument.content === activeDocument.savedContent ||
+                savingPaths.has(activeDocument.path)
+              }
               onClick={() => void saveActive()}
               title={t("file_manager.editor.save", "Save")}
             >
@@ -1855,8 +2000,30 @@ const FileEditorDialog = ({
             <button className={editorIconButton} onClick={() => triggerEditorAction("redo")} title={t("file_manager.editor.redo", "Redo")}>
               <Redo2 size={15} />
             </button>
-            <div className="ml-auto flex items-center">
-              <button className={editorIconButton} onClick={() => setShowExplorer((value) => !value)} title={t("file_manager.editor.explorer", "Explorer")}>
+            <button
+              type="button"
+              onClick={() => openQuickPalette("")}
+              title={`${t("file_manager.editor.go_to", "Go to File")} (Ctrl+P)`}
+              className="ml-2 hidden h-6 w-56 items-center gap-1.5 rounded-[4px] border border-white/[0.1] bg-black/25 px-2 text-[11px] text-neutral-400 transition-colors hover:border-white/[0.2] hover:text-neutral-200 sm:inline-flex"
+            >
+              <Search size={12} className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate text-left">
+                {serverName || t("file_manager.editor.go_to", "Go to File")}
+              </span>
+              <kbd className="rounded bg-white/[0.08] px-1 py-0.2 font-mono text-[10px] text-neutral-400">
+                Ctrl+P
+              </kbd>
+            </button>
+            <div className="ml-auto flex items-center gap-0.5">
+              <button
+                type="button"
+                className={`${editorIconButton} ${terminalOpen ? "!text-[#55a7e0]" : ""}`}
+                onClick={() => setTerminalOpen((value) => !value)}
+                title={`${t("terminal.title", "Terminal")} (Ctrl+\`)`}
+              >
+                <SquareTerminal size={15} />
+              </button>
+              <button className={editorIconButton} onClick={() => setShowExplorer((value) => !value)} title={`${t("file_manager.editor.explorer", "Explorer")} (Ctrl+B)`}>
                 {showExplorer ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
               </button>
               <button className={editorIconButton} onClick={() => setShowOutline((value) => !value)} title={t("file_manager.editor.outline", "Outline")}>
@@ -1866,31 +2033,346 @@ const FileEditorDialog = ({
           </div>
 
           <div ref={dockRowRef} className="relative flex min-h-0 flex-1">
+            {/* VS Code 风格左侧 Activity Bar */}
+            <nav
+              aria-label={t("file_manager.editor.activity_bar", "Workbench views")}
+              className={`flex w-10 shrink-0 flex-col items-center py-1.5 ${
+                hasBackground
+                  ? "border-r border-white/[0.08] bg-[#101010]/60 backdrop-blur-[10px]"
+                  : "border-r border-[#2b2b2b] bg-[#161616]"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (showExplorer && sidebarView === "explorer") {
+                    setShowExplorer(false);
+                  } else {
+                    setShowExplorer(true);
+                    setSidebarView("explorer");
+                  }
+                }}
+                title={`${t("file_manager.editor.explorer", "Explorer")} (Ctrl+Shift+E)`}
+                className={`relative mb-1 flex h-9 w-10 items-center justify-center border-0 bg-transparent transition-colors ${
+                  showExplorer && sidebarView === "explorer"
+                    ? "text-white"
+                    : "text-neutral-500 hover:text-neutral-200"
+                }`}
+              >
+                {showExplorer && sidebarView === "explorer" && (
+                  <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-[#55a7e0]" />
+                )}
+                <Files size={18} strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (showExplorer && sidebarView === "search") {
+                    setShowExplorer(false);
+                  } else {
+                    setShowExplorer(true);
+                    setSidebarView("search");
+                    setSearchFocusTrigger((n) => n + 1);
+                  }
+                }}
+                title={`${t("file_manager.editor.search_in_files", "Search in Files")} (Ctrl+Shift+F)`}
+                className={`relative mb-1 flex h-9 w-10 items-center justify-center border-0 bg-transparent transition-colors ${
+                  showExplorer && sidebarView === "search"
+                    ? "text-white"
+                    : "text-neutral-500 hover:text-neutral-200"
+                }`}
+              >
+                {showExplorer && sidebarView === "search" && (
+                  <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-[#55a7e0]" />
+                )}
+                <Search size={18} strokeWidth={1.75} />
+              </button>
+              <div className="mt-auto flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTerminalOpen((value) => !value)}
+                  title={`${t("terminal.title", "Terminal")} (Ctrl+\`)`}
+                  className={`relative flex h-9 w-10 items-center justify-center border-0 bg-transparent transition-colors ${
+                    terminalOpen ? "text-[#55a7e0]" : "text-neutral-500 hover:text-neutral-200"
+                  }`}
+                >
+                  <SquareTerminal size={17} strokeWidth={1.75} />
+                  {terminalOpen && (
+                    <span className="absolute bottom-1.5 right-2 h-1.5 w-1.5 rounded-full bg-[#55a7e0]" />
+                  )}
+                </button>
+              </div>
+            </nav>
+
             {showExplorer && (
               <aside
-                className={`relative z-20 flex shrink-0 flex-col shadow-2xl md:static md:z-auto md:shadow-none max-md:absolute max-md:inset-y-0 max-md:left-0 ${
+                className={`relative z-20 flex shrink-0 flex-col shadow-2xl md:static md:z-auto md:shadow-none max-md:absolute max-md:inset-y-0 max-md:left-10 ${
                   hasBackground
-                    ? "border-r border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px] max-md:bg-[#121212]/80"
+                    ? "border-r border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px] max-md:bg-[#121212]/88"
                     : "border-r border-[#2b2b2b] bg-[#181818]"
                 }`}
                 style={{ width: explorerWidth }}
               >
-                <div className="flex h-8 items-center px-3 text-[11px] font-semibold uppercase text-[#bbbbbb]">
-                  {t("file_manager.editor.explorer", "Explorer")}
-                </div>
-                <div className="min-h-0 flex-1">
+                {sidebarView === "explorer" ? (
+                  <>
+                    <div className="flex h-8 shrink-0 items-center justify-between gap-1 border-b border-white/[0.06] pl-2.5 pr-1">
+                      <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-[#bbbbbb]">
+                        {t("file_manager.editor.explorer", "Explorer")}
+                      </span>
+                      <div className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          onClick={() => treeRef.current?.createFile()}
+                          title={t("file_manager.new_file", "New File")}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <FilePlus2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => treeRef.current?.createFolder()}
+                          title={t("file_manager.new_folder", "New Folder")}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <FolderPlus size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTreeFilterOpen((prev) => {
+                              if (prev) setTreeFilter("");
+                              return !prev;
+                            });
+                          }}
+                          title={t("file_manager.editor.filter_tree", "Filter loaded files")}
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent hover:bg-white/[0.1] ${
+                            treeFilterOpen || treeFilter ? "text-[#55a7e0]" : "text-neutral-400 hover:text-white"
+                          }`}
+                        >
+                          <Filter size={13} />
+                        </button>
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger>
+                            <button
+                              type="button"
+                              title={t("file_manager.sort", "Sort")}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                            >
+                              <ArrowUpDown size={13} />
+                            </button>
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Content size="1" color="gray" highContrast>
+                            {(["name", "modified", "size"] as FileSortField[]).map((field) => (
+                              <DropdownMenu.Item
+                                key={field}
+                                onSelect={() =>
+                                  setTreeSort((prev) =>
+                                    prev.field === field
+                                      ? { field, direction: prev.direction === "asc" ? "desc" : "asc" }
+                                      : { field, direction: field === "name" ? "asc" : "desc" },
+                                  )
+                                }
+                              >
+                                <span className="inline-flex w-3.5 items-center justify-center">
+                                  {treeSort.field === field ? <Check size={12} /> : null}
+                                </span>
+                                {field === "name"
+                                  ? t("file_manager.sort_name", "Name")
+                                  : field === "modified"
+                                    ? t("file_manager.sort_modified", "Modified")
+                                    : t("file_manager.sort_size", "Size")}
+                                {treeSort.field === field && (
+                                  <span className="ml-auto pl-2 text-[10px] opacity-65">
+                                    {treeSort.direction === "asc" ? "↑" : "↓"}
+                                  </span>
+                                )}
+                              </DropdownMenu.Item>
+                            ))}
+                            <DropdownMenu.Separator />
+                            <DropdownMenu.CheckboxItem
+                              checked={showHiddenFiles}
+                              onCheckedChange={(checked) => setShowHiddenFiles(checked === true)}
+                            >
+                              {t("file_manager.show_hidden", "Show hidden files")}
+                            </DropdownMenu.CheckboxItem>
+                          </DropdownMenu.Content>
+                        </DropdownMenu.Root>
+                        <button
+                          type="button"
+                          onClick={() => setShowHiddenFiles((v) => !v)}
+                          title={
+                            showHiddenFiles
+                              ? t("file_manager.hide_hidden", "Hide hidden files")
+                              : t("file_manager.show_hidden", "Show hidden files")
+                          }
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          {showHiddenFiles ? <Eye size={13} /> : <EyeOff size={13} />}
+                        </button>
+                        {activePath && (
+                          <button
+                            type="button"
+                            onClick={() => treeRef.current?.reveal(activePath)}
+                            title={t("file_manager.editor.reveal_in_explorer", "Reveal Active File")}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                          >
+                            <Crosshair size={13} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => treeRef.current?.collapseAll()}
+                          title={t("file_manager.editor.collapse_all", "Collapse Folders")}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <ChevronsDownUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => treeRef.current?.refreshAll()}
+                          title={t("common.refresh", "Refresh")}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <RefreshCw size={12} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {treeFilterOpen && (
+                      <div className="flex shrink-0 items-center gap-1 border-b border-white/[0.06] px-2 py-1.5">
+                        <Filter size={12} className="shrink-0 text-neutral-500" />
+                        <input
+                          autoFocus
+                          value={treeFilter}
+                          onChange={(event) => setTreeFilter(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              setTreeFilter("");
+                              setTreeFilterOpen(false);
+                            }
+                          }}
+                          placeholder={t("file_manager.editor.filter_tree_placeholder", "Filter loaded files...")}
+                          className="h-5 min-w-0 flex-1 border-0 bg-transparent text-xs text-neutral-100 placeholder-neutral-500 outline-none"
+                        />
+                        {treeFilter && (
+                          <button
+                            type="button"
+                            onClick={() => setTreeFilter("")}
+                            className="inline-flex h-4 w-4 items-center justify-center border-0 bg-transparent text-neutral-400 hover:text-white"
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* VS Code 风格 Open Editors 折叠分组 */}
+                    {documents.length > 0 && (
+                      <div className="shrink-0 border-b border-white/[0.08]">
+                        <button
+                          type="button"
+                          onClick={() => setShowOpenEditors((v) => !v)}
+                          className="flex h-6 w-full items-center gap-1 border-0 bg-white/[0.03] px-2 text-left text-[10px] font-semibold uppercase tracking-wide text-[#bbbbbb] hover:bg-white/[0.06]"
+                        >
+                          {showOpenEditors ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                          <span className="flex-1 truncate">
+                            {t("file_manager.editor.open_editors", "Open Editors")}
+                          </span>
+                          <span className="rounded bg-white/[0.08] px-1 text-[10px] tabular-nums text-neutral-400">
+                            {documents.length}
+                          </span>
+                        </button>
+                        {showOpenEditors && (
+                          <div className="max-h-36 overflow-y-auto py-0.5">
+                            {documents.map((doc) => {
+                              const isDirty = doc.content !== doc.savedContent;
+                              const isCurrent = doc.path === activePath;
+                              return (
+                                <div
+                                  key={doc.path}
+                                  onClick={() => setActivePath(doc.path)}
+                                  title={doc.path}
+                                  className={`group flex h-6 cursor-pointer items-center gap-1.5 px-2 text-xs transition-colors ${
+                                    isCurrent
+                                      ? "bg-white/[0.14] text-white"
+                                      : "text-[#cccccc] hover:bg-white/[0.07]"
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      requestCloseDocument(doc.path);
+                                    }}
+                                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 hover:bg-white/[0.12] hover:text-white"
+                                    title={t("file_manager.editor.close_file", "Close File")}
+                                  >
+                                    {isDirty ? (
+                                      <>
+                                        <span className="h-1.5 w-1.5 rounded-full bg-[#e5c07b] group-hover:hidden" />
+                                        <X size={11} className="hidden group-hover:block" />
+                                      </>
+                                    ) : (
+                                      <X size={11} className="opacity-0 group-hover:opacity-100" />
+                                    )}
+                                  </button>
+                                  <FileTypeIcon name={doc.name} size={13} />
+                                  <span className={`min-w-0 flex-1 truncate ${isDirty ? "text-[#e5c07b]" : ""}`}>
+                                    {doc.name}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex h-8 shrink-0 items-center justify-between border-b border-white/[0.06] px-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#bbbbbb]">
+                    <span>{t("file_manager.editor.search_in_files", "Search")}</span>
+                  </div>
+                )}
+
+                {/* RemoteFileTree 常驻挂载，切换搜索面板不丢已展开目录缓存 */}
+                <div className={sidebarView === "explorer" ? "min-h-0 flex-1" : "hidden"}>
                   <RemoteFileTree
+                    ref={treeRef}
                     uuid={uuid}
                     rootPath="/"
                     activePath={activePath ?? undefined}
                     refreshToken={refreshToken}
-                    revealPath={activePath ?? (initialRevealDismissed ? null : initialFile?.path ?? null)}
+                    revealPath={
+                      activePath ??
+                      (initialRevealDismissed
+                        ? null
+                        : initialFile?.path ?? initialDirectory ?? null)
+                    }
+                    showHidden={showHiddenFiles}
+                    sortConfig={treeSort}
+                    filterQuery={treeFilter}
                     onOpenFile={(file) => void openFile(file)}
+                    onFileCreated={(file) => void openFile(file)}
                     onFilesRemoved={handleFilesRemoved}
                     onFileRenamed={handleFileRenamed}
                     onChanged={onChanged}
                   />
                 </div>
+                {sidebarView === "search" && (
+                  <div className="min-h-0 flex-1">
+                    <WorkbenchSearchPanel
+                      uuid={uuid}
+                      fileService={fileService}
+                      defaultScopePath={
+                        activeDocument
+                          ? remoteDirname(activeDocument.path)
+                          : initialDirectory || "/"
+                      }
+                      focusTrigger={searchFocusTrigger}
+                      onOpenMatch={(path, line) => void openQuickPath(path, line)}
+                    />
+                  </div>
+                )}
               </aside>
             )}
 
@@ -1955,6 +2437,68 @@ const FileEditorDialog = ({
                 </SortableContext>
               </DndContext>
 
+              {/* VS Code 风格路径面包屑栏：点击目录可弹出同级文件快速切换 */}
+              {activeDocument && (
+                <div
+                  className={`flex h-7 shrink-0 items-center px-2.5 ${
+                    hasBackground
+                      ? "border-b border-white/[0.06] bg-[#141414]/25 backdrop-blur-[6px]"
+                      : "border-b border-[#262626] bg-[#1e1e1e]"
+                  }`}
+                >
+                  <PathBreadcrumbs
+                    mode="editor"
+                    path={activeDocument.path}
+                    listDirectory={fileService.list}
+                    onSelectFile={(file) => void openFile(file)}
+                  />
+                  {(activeDocument.language === "html" ||
+                    /\.(?:html?|xhtml)$/i.test(activeDocument.name) ||
+                    activeDocument.kind === "html") && (
+                    <div className="ml-2 flex shrink-0 items-center gap-1">
+                      {activeDocument.kind === "html" && (
+                        <button
+                          type="button"
+                          onClick={() => setHtmlPreviewNonce((n) => n + 1)}
+                          title={t("common.refresh", "Refresh")}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-[3px] border-0 bg-transparent text-neutral-400 transition-colors hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <RefreshCw size={12} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openWithKind(activeDocument.kind === "html" ? "text" : "html")
+                        }
+                        className={`inline-flex h-5 items-center gap-1 rounded-[3px] border px-1.5 text-[11px] transition-colors ${
+                          activeDocument.kind === "html"
+                            ? "border-[#55a7e0]/50 bg-[#007acc]/25 text-[#8cc8f5] hover:bg-[#007acc]/35"
+                            : "border-white/[0.1] bg-white/[0.04] text-neutral-300 hover:bg-white/[0.1] hover:text-white"
+                        }`}
+                        title={
+                          activeDocument.kind === "html"
+                            ? t("file_manager.editor.back_to_code", "Edit Code")
+                            : t("file_manager.editor.open_with_modes.html", "HTML Preview")
+                        }
+                      >
+                        {activeDocument.kind === "html" ? (
+                          <>
+                            <Code2 size={12} />
+                            <span>{t("file_manager.editor.back_to_code", "Edit Code")}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye size={12} />
+                            <span>{t("file_manager.editor.preview", "Preview")}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
         <FileContextMenu
                 open={contextMenuOpen}
                 position={contextMenuPosition}
@@ -1988,32 +2532,22 @@ const FileEditorDialog = ({
                 }}
               />
 
-              <TerminalDialog
+              <WorkbenchQuickOpen
                 open={quickOpenOpen}
-                title={t("file_manager.editor.go_to", "Go to File")}
-                fields={[{
-                  key: "path",
-                  placeholder: t("file_manager.editor.go_to_placeholder", "Enter a file path"),
-                  value: quickOpenQuery,
-                  suggestions: quickOpenSuggestions,
-                  onChange: setQuickOpenQuery,
-                  onSelectSuggestion: (value) => {
-                    if (value.endsWith("/")) {
-                      setQuickOpenQuery(value);
-                    } else {
-                      void openQuickPath(value);
-                      setQuickOpenOpen(false);
-                    }
-                  },
-                }]}
-                autoHighlight
-                onSubmit={() => {
-                  const value = quickOpenQuery.trim();
-                  if (!value || value.endsWith("/")) return;
-                  void openQuickPath(value);
-                  setQuickOpenOpen(false);
-                }}
-                onCancel={() => setQuickOpenOpen(false)}
+                initialQuery={quickOpenInitialQuery}
+                fileService={fileService}
+                openDocuments={documents.map((doc) => ({
+                  path: doc.path,
+                  name: doc.name,
+                  dirty: doc.content !== doc.savedContent,
+                }))}
+                recentPaths={recentFiles}
+                loadedFiles={quickOpenOpen ? treeRef.current?.getLoadedFiles() ?? [] : []}
+                symbols={outline}
+                activePath={activePath}
+                onOpenPath={(path) => void openQuickPath(path)}
+                onGoToLine={jumpToLine}
+                onClose={() => setQuickOpenOpen(false)}
               />
 
               <TerminalDialog
@@ -2049,48 +2583,143 @@ const FileEditorDialog = ({
                   </div>
                 )}
                 {!activeDocument && (
-                  <div className="flex h-full flex-col items-center justify-center gap-3 text-neutral-400">
-                    <Code2 size={52} strokeWidth={1} />
-                    <span className="text-sm">{t("file_manager.editor.empty", "Open a file from Explorer")}</span>
+                  <div className="flex h-full flex-col items-center justify-center gap-6 px-6 text-neutral-400">
+                    <div className="flex flex-col items-center gap-2 text-center">
+                      <Code2 size={46} strokeWidth={1.1} className="text-[#55a7e0]/80" />
+                      <span className="text-sm font-medium text-neutral-200">
+                        {serverName || t("file_manager.editor.title", "File editor")}
+                      </span>
+                      <span className="text-xs text-neutral-500">
+                        {t("file_manager.editor.empty", "Open a file from Explorer")}
+                      </span>
+                    </div>
+
+                    <div className="grid w-full max-w-sm grid-cols-1 gap-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => openQuickPalette("")}
+                        className="flex items-center justify-between rounded-[6px] border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-left text-neutral-300 transition-colors hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Search size={14} className="text-[#55a7e0]" />
+                          {t("file_manager.editor.go_to", "Go to File")}
+                        </span>
+                        <kbd className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-neutral-400">
+                          Ctrl+P
+                        </kbd>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowExplorer(true);
+                          setSidebarView("search");
+                          setSearchFocusTrigger((n) => n + 1);
+                        }}
+                        className="flex items-center justify-between rounded-[6px] border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-left text-neutral-300 transition-colors hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Files size={14} className="text-[#b58ad7]" />
+                          {t("file_manager.editor.search_in_files", "Search in Files")}
+                        </span>
+                        <kbd className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-neutral-400">
+                          Ctrl+Shift+F
+                        </kbd>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTerminalOpen(true)}
+                        className="flex items-center justify-between rounded-[6px] border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-left text-neutral-300 transition-colors hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <SquareTerminal size={14} className="text-[#73c991]" />
+                          {t("file_manager.editor.open_terminal_dock", "Toggle Terminal")}
+                        </span>
+                        <kbd className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-neutral-400">
+                          Ctrl+`
+                        </kbd>
+                      </button>
+                    </div>
+
+                    {recentFiles.length > 0 && (
+                      <div className="w-full max-w-sm">
+                        <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium text-neutral-500">
+                          <Clock size={12} />
+                          <span>{t("file_manager.editor.recent_files", "Recent Files")}</span>
+                        </div>
+                        <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto">
+                          {recentFiles.slice(0, 6).map((path) => (
+                            <button
+                              key={path}
+                              type="button"
+                              onClick={() => void openQuickPath(path)}
+                              title={path}
+                              className="flex items-center gap-2 rounded-[5px] border-0 bg-transparent px-2 py-1 text-left text-xs text-neutral-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+                            >
+                              <FileTypeIcon name={remoteBasename(path)} size={14} />
+                              <span className="truncate font-medium">{remoteBasename(path)}</span>
+                              <span className="min-w-0 flex-1 truncate text-right text-[10px] text-neutral-500">
+                                {remoteDirname(path)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
                 {activeDocument && !activeDocument.loading && activeDocument.kind === "text" && (
-                  <Editor
-                    height="100%"
-                    theme="vs-dark"
-                    path={`${uuid}:${activeDocument.path}`}
-                    language={activeDocument.language}
-                    value={activeDocument.content}
-                    keepCurrentModel
-                    onMount={handleEditorMount}
-                    onChange={(value) => {
-                      const path = activeDocument.path;
-                      if (programmaticEditorValueRef.current === (value ?? "")) {
-                        programmaticEditorValueRef.current = null;
-                        return;
+                  <Suspense
+                    fallback={
+                      <div className="relative h-full w-full overflow-auto bg-[#1e1e1e]">
+                        <div className="sticky top-2 z-10 float-right mr-3 inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#161616]/90 px-2.5 py-1 text-[11px] text-neutral-300 shadow-lg backdrop-blur-sm">
+                          <Loading compact />
+                          <span>{t("file_manager.editor.loading_editor", "Loading code editor...")}</span>
+                        </div>
+                        <pre
+                          className={`m-0 px-4 py-2 text-[14px] leading-[21px] text-[#d4d4d4] ${
+                            wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"
+                          }`}
+                          style={{ fontFamily }}
+                        >
+                          {activeDocument.content}
+                        </pre>
+                      </div>
+                    }
+                  >
+                    <LazyMonacoCodeEditor
+                      ref={editorRef}
+                      modelPath={`${uuid}:${activeDocument.path}`}
+                      language={activeDocument.language}
+                      value={activeDocument.content}
+                      fontFamily={fontFamily}
+                      showMinimap={showMinimap}
+                      tabSize={tabSize}
+                      wordWrap={wordWrap}
+                      initialRevealLine={pendingRevealLineRef.current}
+                      onChange={(value) => {
+                        const path = activeDocument.path;
+                        if (programmaticEditorValueRef.current === value) {
+                          programmaticEditorValueRef.current = null;
+                          return;
+                        }
+                        setDocuments((current) =>
+                          current.map((document) =>
+                            document.path === path ? { ...document, content: value } : document,
+                          ),
+                        );
+                      }}
+                      onSaveActive={() => saveActiveRef.current()}
+                      onSaveAll={() => saveAllRef.current()}
+                      onSwitchDocument={switchDocument}
+                      onCursorChange={(line, column, selectedChars) =>
+                        cursorStore.set(line, column, selectedChars)
                       }
-                      setDocuments((current) =>
-                        current.map((document) =>
-                          document.path === path ? { ...document, content: value ?? "" } : document,
-                        ),
-                      );
-                    }}
-                    options={{
-                      automaticLayout: true,
-                      fontFamily,
-                      fontSize: 14,
-                      lineHeight: 21,
-                      minimap: { enabled: showMinimap, renderCharacters: false, maxColumn: 100 },
-                      overviewRulerBorder: false,
-                      padding: { top: 8 },
-                      renderWhitespace: "selection",
-                      scrollBeyondLastLine: false,
-                      smoothScrolling: true,
-                      tabSize,
-                      wordWrap: wordWrap ? "on" : "off",
-                      contextmenu: false,
-                    }}
-                  />
+                      onEditorStateChange={(nextState) => {
+                        editorStateRef.current = nextState;
+                      }}
+                      onContextMenu={(x, y) => setTextContextMenu({ x, y })}
+                    />
+                  </Suspense>
                 )}
                 {activeDocument?.kind === "image" && (
                   <div
@@ -2157,6 +2786,15 @@ const FileEditorDialog = ({
                     </div>
                   )
                 )}
+                {activeDocument && !activeDocument.loading && activeDocument.kind === "html" && (
+                  <iframe
+                    key={`${activeDocument.path}:${htmlPreviewNonce}`}
+                    title={activeDocument.name}
+                    srcDoc={activeDocument.content}
+                    sandbox="allow-scripts allow-forms allow-popups allow-modals"
+                    className="h-full w-full border-0 bg-white"
+                  />
+                )}
                 {activeDocument?.kind === "too-large" && (
                   <div className="flex h-full flex-col items-center justify-center gap-3 text-[#a7a7a7]">
                     <Braces size={40} strokeWidth={1.25} />
@@ -2216,6 +2854,28 @@ const FileEditorDialog = ({
                 >
                   {activeDocument?.language ?? "plaintext"}
                 </button>
+                <button
+                  type="button"
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap border-0 px-2 text-[11px] text-white hover:bg-black/25 ${
+                    wordWrap ? "bg-black/20" : "bg-transparent"
+                  }`}
+                  onClick={() => setWordWrap((v) => !v)}
+                  title={t("file_manager.editor.word_wrap", "Word Wrap")}
+                >
+                  <WrapText size={12} />
+                  <span>{wordWrap ? "Wrap: On" : "Wrap: Off"}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap border-0 px-2 text-[11px] text-white hover:bg-black/25 ${
+                    terminalOpen ? "bg-black/20" : "bg-transparent"
+                  }`}
+                  onClick={() => setTerminalOpen((v) => !v)}
+                  title={`${t("terminal.title", "Terminal")} (Ctrl+\`)`}
+                >
+                  <SquareTerminal size={12} />
+                  <span>{t("terminal.title", "Terminal")}</span>
+                </button>
                 {activeDocument && (
                   <button
                     type="button"
@@ -2233,31 +2893,6 @@ const FileEditorDialog = ({
             </main>
 
             {showOutline && (
-              <aside
-                className={`hidden shrink-0 flex-col lg:flex ${
-                  hasBackground
-                    ? "border-l border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px]"
-                    : "border-l border-[#2b2b2b] bg-[#181818]"
-                }`}
-                style={{ width: outlineWidth }}
-              >
-                <div className="flex h-8 items-center gap-2 px-3 text-[11px] font-semibold uppercase text-[#bbbbbb]">
-                  <ListTree size={14} />
-                  {t("file_manager.editor.outline", "Outline")}
-                </div>
-                <div className="min-h-0 flex-1 overflow-auto pb-2">
-                  {outline.length === 0 ? (
-                    <div className="px-3 py-4 text-xs text-neutral-400">
-                      {t("file_manager.editor.no_symbols", "No symbols found")}
-                    </div>
-                  ) : (
-                    outlineTree.map((node) => renderOutlineNode(node, 0))
-                  )}
-                </div>
-                <EditorResourceMonitor uuid={uuid} />
-              </aside>
-            )}
-            {showOutline && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -2270,6 +2905,65 @@ const FileEditorDialog = ({
                 onPointerUp={handleDockResizeEnd}
                 onPointerCancel={handleDockResizeEnd}
               />
+            )}
+            {showOutline && (
+              <aside
+                className={`hidden shrink-0 flex-col lg:flex ${
+                  hasBackground
+                    ? "border-l border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px]"
+                    : "border-l border-[#2b2b2b] bg-[#181818]"
+                }`}
+                style={{ width: outlineWidth }}
+              >
+                <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3 text-[11px] font-semibold uppercase tracking-wide text-[#bbbbbb]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ListTree size={14} />
+                    {t("file_manager.editor.outline", "Outline")}
+                  </span>
+                  {outline.length > 0 && (
+                    <span className="rounded bg-white/[0.08] px-1 text-[10px] font-normal tabular-nums text-neutral-400">
+                      {filteredOutline.length}
+                    </span>
+                  )}
+                </div>
+                {outline.length > 0 && (
+                  <div className="flex shrink-0 items-center gap-1 border-b border-white/[0.06] px-2 py-1">
+                    <Search size={11} className="shrink-0 text-neutral-500" />
+                    <input
+                      value={outlineFilter}
+                      onChange={(event) => setOutlineFilter(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") setOutlineFilter("");
+                      }}
+                      placeholder={t("file_manager.editor.filter_outline", "Filter symbols...")}
+                      className="h-5 min-w-0 flex-1 border-0 bg-transparent text-[11px] text-neutral-200 placeholder-neutral-500 outline-none"
+                    />
+                    {outlineFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setOutlineFilter("")}
+                        className="inline-flex h-4 w-4 items-center justify-center border-0 bg-transparent text-neutral-400 hover:text-white"
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="min-h-0 flex-1 overflow-auto pb-2 pt-1">
+                  {outline.length === 0 ? (
+                    <div className="px-3 py-4 text-xs text-neutral-400">
+                      {t("file_manager.editor.no_symbols", "No symbols found")}
+                    </div>
+                  ) : filteredOutline.length === 0 ? (
+                    <div className="px-3 py-4 text-xs text-neutral-500">
+                      {t("file_manager.no_results", "No results")}
+                    </div>
+                  ) : (
+                    outlineTree.map((node) => renderOutlineNode(node, 0))
+                  )}
+                </div>
+                <EditorResourceMonitor uuid={uuid} />
+              </aside>
             )}
           </div>
           {(terminalMounted || terminalOpen) && (

@@ -47,6 +47,7 @@ import {
 import { useKmReducedMotion } from "@/components/motion/MotionProvider";
 import TabButton from "./TabButton";
 import TabMenu from "./TabMenu";
+import { preloadFileEditorDialog } from "./preloadWorkbench";
 import type { SplitZone } from "./splitTree";
 import {
   ACTIONS_RESERVED_WIDTH,
@@ -890,6 +891,8 @@ const TerminalTabBar = ({
                     type="button"
                     whileTap={CONTROL_MOTION.tap}
                     transition={CONTROL_MOTION.transition}
+                    onPointerEnter={() => void preloadFileEditorDialog()}
+                    onFocus={() => void preloadFileEditorDialog()}
                     className={TAB_ACTION_CLASS_NAME}
                     title={t("terminal.tabs.open_workbench", "Open workbench")}
                     aria-label={t("terminal.tabs.open_workbench", "Open workbench")}

@@ -580,6 +580,7 @@ export const languageFromPath = (path: string) => {
     go: "go",
     h: "c",
     hpp: "cpp",
+    htm: "html",
     html: "html",
     ini: "ini",
     java: "java",
@@ -609,7 +610,7 @@ export const languageFromPath = (path: string) => {
   return languages[extension] ?? "plaintext";
 };
 
-export type FilePreviewKind = "image" | "audio" | "video" | "pdf" | "office" | "text";
+export type FilePreviewKind = "image" | "audio" | "video" | "pdf" | "office" | "html" | "text";
 
 export const previewKindForFile = (
   path: string,
