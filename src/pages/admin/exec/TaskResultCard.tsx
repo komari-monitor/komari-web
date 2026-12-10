@@ -1,10 +1,9 @@
-import { Button, Card, Flex, Text, Badge } from "@radix-ui/themes";
-import { AlertCircle, CheckCircle2, Copy, Clock } from "lucide-react";
+import { Card, Flex, Text, Badge } from "@radix-ui/themes";
+import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 import { motion } from "motion/react";
 import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
-import { Collapse, StatusFeedback } from "@/components/motion";
+import { Collapse, CopyButton, StatusFeedback } from "@/components/motion";
 import { TIMEOUT_RESULT_MARKER, type TaskResult } from "./types";
 
 /** 单个节点的执行结果卡片（状态徽标、退出码、输出） */
@@ -18,11 +17,6 @@ const TaskResultCard = ({
     nodeName: string;
 }) => {
     const { t } = useTranslation();
-
-    const copyOutput = (output: string) => {
-        navigator.clipboard.writeText(output);
-        toast.success(t("common.success"));
-    };
 
     // 超时标记结果展示为本地化文案
     const displayResultText = (result: TaskResult) =>
@@ -101,15 +95,15 @@ const TaskResultCard = ({
                     </Flex>
 
                     {result.result && (
-                        <Button
+                        <CopyButton
+                            iconOnly
+                            text={() => displayResultText(result)}
                             variant="ghost"
                             size="1"
-                            onClick={() => copyOutput(displayResultText(result))}
+                            toastSuccess={t("common.success")}
                             title={t("common.copy", "Copy")}
                             aria-label={t("common.copy", "Copy")}
-                        >
-                            <Copy size={14} />
-                        </Button>
+                        />
                     )}
                 </Flex>
 

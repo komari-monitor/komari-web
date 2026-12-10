@@ -2,16 +2,13 @@ import React from "react";
 import { Box, Card, Flex } from "@radix-ui/themes";
 import {
   AnimatePresence,
-  animate,
   motion,
   useAnimationControls,
-  useMotionValue,
-  useSpring,
-  useTransform,
   type HTMLMotionProps,
   type Variants,
 } from "motion/react";
 import {
+  BLUR_SWAP_MOTION,
   CONTENT_MOTION,
   CONTROL_MOTION,
   FEEDBACK_MOTION,
@@ -211,8 +208,9 @@ export const TogglePop = ({
  * ------------------------------------------------------------------ */
 
 /**
- * 状态变化反馈：只在 online 状态真的翻转时播放一次轻微过冲 + 次要动作。
- * 轮询刷新不会触发，所以不会变成持续的噪声（Staging / Timing）。
+ * 状态变化反馈：只在状态真正翻转时播放一次轻微过冲 + 2px 光学柔焦交接。
+ * 退场走短促缓动（90ms）避免 mode="wait" 等待弹簧收尾显得拖沓；
+ * 落位后通过 transitionEnd 清除 filter，常态零 GPU 滤镜层开销。
  */
 export const StatusFeedback = ({
   children,
@@ -222,71 +220,52 @@ export const StatusFeedback = ({
   children: React.ReactNode;
   state: string | number | boolean;
   className?: string;
-}) => (
-  <AnimatePresence mode="wait" initial={false}>
-    <motion.span
-      key={String(state)}
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.94 }}
-      transition={FEEDBACK_MOTION.pop.transition}
-      className={className}
-      style={{ display: "inline-flex" }}
-    >
-      {children}
-    </motion.span>
-  </AnimatePresence>
-);
-
-/**
- * 数字滚动：数值变化时用等宽数字做纵向滑动，避免整行文字抖动。
- * digits 控制参与滚动的位数，其余直接渲染。
- */
-export const AnimatedNumber = ({
-  value,
-  format,
-  duration,
-  decimals,
-  className,
-}: {
-  value: number;
-  format?: (value: number) => string;
-  /** 可选：用 tween 时长替代默认弹簧（小数字变化更稳）。单位是**秒**，请传 MOTION_DURATION.* */
-  duration?: number;
-  /** 需要保留的小数位（百分比等场景）；不传则取整 */
-  decimals?: number;
-  className?: string;
 }) => {
-  const motionValue = useMotionValue(value);
-  const spring = useSpring(motionValue, {
-    stiffness: 260,
-    damping: 30,
-    mass: 0.8,
-  });
-  const display = useTransform(spring, (latest) => {
-    if (format) return format(latest);
-    return decimals
-      ? latest.toFixed(decimals)
-      : Math.round(latest).toLocaleString();
-  });
-
-  React.useEffect(() => {
-    if (duration) {
-      // 指定时长时用 tween：小数字变化更稳，不会左右晃动
-      const controls = animate(motionValue, value, {
-        duration,
-        ease: MOTION_EASE.emphasized,
-      });
-      return () => controls.stop();
-    }
-    motionValue.set(value);
-    return undefined;
-  }, [duration, motionValue, value]);
-
+  const reduced = useKmReducedMotion();
   return (
-    <motion.span className={className} style={{ fontVariantNumeric: "tabular-nums" }}>
-      {display}
-    </motion.span>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.span
+        key={String(state)}
+        initial={
+          reduced
+            ? { opacity: 0 }
+            : {
+                opacity: 0,
+                scale: 0.9,
+                filter: `blur(${BLUR_SWAP_MOTION.radius}px)`,
+              }
+        }
+        animate={
+          reduced
+            ? { opacity: 1, transition: { duration: 0 } }
+            : {
+                opacity: 1,
+                scale: 1,
+                filter: "blur(0px)",
+                transition: {
+                  scale: FEEDBACK_MOTION.pop.transition,
+                  opacity: BLUR_SWAP_MOTION.fade,
+                  filter: BLUR_SWAP_MOTION.fade,
+                },
+                transitionEnd: { filter: "none" },
+              }
+        }
+        exit={
+          reduced
+            ? { opacity: 0, transition: { duration: 0 } }
+            : {
+                opacity: 0,
+                scale: 0.94,
+                filter: `blur(${BLUR_SWAP_MOTION.radius}px)`,
+                transition: BLUR_SWAP_MOTION.exitFade,
+              }
+        }
+        className={className}
+        style={{ display: "inline-flex" }}
+      >
+        {children}
+      </motion.span>
+    </AnimatePresence>
   );
 };
 
@@ -454,5 +433,7 @@ export const SlideSwap = ({
   );
 };
 
-export { AutoHeight, Swap, LoadingSwap } from "./layout";
+export { AutoHeight, AutoWidth, MorphText, Swap, LoadingSwap } from "./layout";
 export { RevealBoundary, SuppressReveal, useRevealPending } from "./reveal";
+export { AnimatedNumber } from "./RollingNumber";
+export { CopyButton, type CopyButtonProps } from "./CopyButton";

@@ -3,13 +3,13 @@ import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, Callout, Dialog, Flex, Text } from "@radix-ui/themes";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, Copy } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import OtpCodeInput from "@/components/auth/OtpCodeInput";
 import { activateDefaultStepUpWindow } from "@/components/auth/stepUpStore";
 import GapCollapse from "@/components/GapCollapse";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AutoHeight, SlideSwap, TogglePop } from "@/components/motion";
-import { MotionButton, MotionIconButton } from "@/components/ui/motion-radix";
+import { AutoHeight, CopyButton, SlideSwap, TogglePop } from "@/components/motion";
+import { MotionButton } from "@/components/ui/motion-radix";
 import { CONTROL_MOTION, SKELETON_MOTION } from "@/lib/motion";
 import { SPACE } from "@/lib/spacing";
 import { api, errorMessage } from "@/lib/http";
@@ -74,18 +74,6 @@ export default function TwoFactorSetupDialog({
       cancelled = true;
     };
   }, [open, t]);
-
-  const handleCopySecret = async () => {
-    if (!setupData?.secret) return;
-    try {
-      await navigator.clipboard.writeText(setupData.secret);
-      setCopiedSecret(true);
-      toast.success(t("common.copied", "Copied"));
-      window.setTimeout(() => setCopiedSecret(false), 2000);
-    } catch {
-      toast.error(t("common.copy_failed", "Failed to copy"));
-    }
-  };
 
   const submitEnable = React.useCallback(
     async (submittedCode?: string) => {
@@ -229,24 +217,20 @@ export default function TwoFactorSetupDialog({
                         align="center"
                         justify="between"
                         gap="2"
-                        className="rounded-[var(--radius-3)] border border-[var(--gray-a4)] bg-[var(--accent-2)] px-3 py-2"
+                        data-copied={copiedSecret ? "true" : "false"}
+                        className="km-copy-flash rounded-[var(--radius-3)] border border-[var(--gray-a4)] bg-[var(--accent-2)] px-3 py-2"
                       >
                         <code className="font-mono text-xs sm:text-sm font-medium tracking-wider break-all text-[var(--gray-12)] select-all">
                           {setupData.manual_key}
                         </code>
-                        <MotionIconButton
-                          type="button"
+                        <CopyButton
+                          iconOnly
+                          text={setupData.secret}
                           size="1"
                           variant="ghost"
-                          whileTap={CONTROL_MOTION.tap}
-                          transition={CONTROL_MOTION.transition}
-                          onClick={handleCopySecret}
+                          onCopiedChange={setCopiedSecret}
                           aria-label={t("account.two_factor.copy_secret")}
-                        >
-                          <TogglePop value={copiedSecret}>
-                            {copiedSecret ? <Check size={14} /> : <Copy size={14} />}
-                          </TogglePop>
-                        </MotionIconButton>
+                        />
                       </Flex>
                     </Flex>
                   ) : null}

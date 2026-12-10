@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button, Callout, Checkbox, Flex, Text } from "@radix-ui/themes";
 import { AlertTriangle, Check, Copy, Download } from "lucide-react";
 import { motion } from "motion/react";
-import { StaggeredItem, StaggeredList, TogglePop } from "@/components/motion";
+import { CopyButton, StaggeredItem, StaggeredList, TogglePop } from "@/components/motion";
 import { MotionButton } from "@/components/ui/motion-radix";
 import { CONTROL_MOTION } from "@/lib/motion";
 
@@ -24,7 +24,6 @@ export default function RecoveryCodesPanel({
   doneLabel,
 }: RecoveryCodesPanelProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = React.useState(false);
   const [copiedSingle, setCopiedSingle] = React.useState<string | null>(null);
   const [acknowledged, setAcknowledged] = React.useState(false);
 
@@ -40,17 +39,6 @@ export default function RecoveryCodesPanel({
       "",
     ].filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""));
     return lines.join("\n");
-  };
-
-  const handleCopyAll = async () => {
-    try {
-      await navigator.clipboard.writeText(codes.join("\n"));
-      setCopied(true);
-      toast.success(t("common.copied", "Copied"));
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error(t("common.copy_failed", "Failed to copy"));
-    }
   };
 
   const handleCopyOne = async (code: string) => {
@@ -122,18 +110,11 @@ export default function RecoveryCodesPanel({
       </StaggeredList>
 
       <Flex gap="2" wrap="wrap">
-        <MotionButton
-          type="button"
+        <CopyButton
+          text={() => codes.join("\n")}
           variant="soft"
-          whileTap={CONTROL_MOTION.tap}
-          transition={CONTROL_MOTION.transition}
-          onClick={handleCopyAll}
-        >
-          <TogglePop value={copied}>
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-          </TogglePop>
-          {copied ? t("common.copied", "Copied") : t("account.two_factor.copy_all")}
-        </MotionButton>
+          label={t("account.two_factor.copy_all")}
+        />
         <MotionButton
           type="button"
           variant="soft"

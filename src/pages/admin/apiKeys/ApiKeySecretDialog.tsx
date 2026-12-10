@@ -1,12 +1,10 @@
 import React from "react";
-import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { Button, Callout, Dialog, Flex, Text } from "@radix-ui/themes";
-import { AlertTriangle, Check, Copy, Terminal } from "lucide-react";
+import { AlertTriangle, Terminal } from "lucide-react";
 import { motion } from "motion/react";
-import { TogglePop } from "@/components/motion";
-import { MotionButton, MotionIconButton } from "@/components/ui/motion-radix";
-import { CONTROL_MOTION, FEEDBACK_MOTION } from "@/lib/motion";
+import { CopyButton } from "@/components/motion";
+import { FEEDBACK_MOTION } from "@/lib/motion";
 
 type ApiKeySecretDialogProps = {
   open: boolean;
@@ -36,22 +34,6 @@ export default function ApiKeySecretDialog({
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://your-komari-host";
   const curlExample = `curl -s -H "Authorization: Bearer ${secret}" "${origin}/api/admin/client/list"`;
-
-  const copyText = async (text: string, which: "secret" | "curl") => {
-    try {
-      await navigator.clipboard.writeText(text);
-      if (which === "secret") {
-        setCopiedSecret(true);
-        window.setTimeout(() => setCopiedSecret(false), 2000);
-      } else {
-        setCopiedCurl(true);
-        window.setTimeout(() => setCopiedCurl(false), 2000);
-      }
-      toast.success(t("common.copied", "Copied"));
-    } catch {
-      toast.error(t("common.copy_failed", "Failed to copy"));
-    }
-  };
 
   return (
     <Dialog.Root
@@ -84,27 +66,21 @@ export default function ApiKeySecretDialog({
             </Text>
             <motion.div
               key={secret}
+              data-copied={copiedSecret ? "true" : "false"}
               initial={FEEDBACK_MOTION.pop.initial}
               animate={FEEDBACK_MOTION.pop.animate}
               transition={FEEDBACK_MOTION.pop.transition}
-              className="flex items-center justify-between gap-2 rounded-[var(--radius-3)] border border-[var(--gray-a5)] bg-[var(--accent-2)] px-3 py-2.5"
+              className="km-copy-flash flex items-center justify-between gap-2 rounded-[var(--radius-3)] border border-[var(--gray-a5)] bg-[var(--accent-2)] px-3 py-2.5"
             >
               <code className="font-mono text-xs sm:text-sm font-semibold break-all text-[var(--gray-12)] select-all">
                 {secret}
               </code>
-              <MotionButton
-                type="button"
+              <CopyButton
+                text={secret}
                 size="1"
                 variant="soft"
-                whileTap={CONTROL_MOTION.tap}
-                transition={CONTROL_MOTION.transition}
-                onClick={() => void copyText(secret, "secret")}
-              >
-                <TogglePop value={copiedSecret}>
-                  {copiedSecret ? <Check size={14} /> : <Copy size={14} />}
-                </TogglePop>
-                {copiedSecret ? t("common.copied", "Copied") : t("common.copy", "Copy")}
-              </MotionButton>
+                onCopiedChange={setCopiedSecret}
+              />
             </motion.div>
           </Flex>
 
@@ -119,24 +95,20 @@ export default function ApiKeySecretDialog({
               align="start"
               justify="between"
               gap="2"
-              className="rounded-[var(--radius-3)] border border-[var(--gray-a4)] bg-[var(--color-surface)] px-3 py-2"
+              data-copied={copiedCurl ? "true" : "false"}
+              className="km-copy-flash rounded-[var(--radius-3)] border border-[var(--gray-a4)] bg-[var(--color-surface)] px-3 py-2"
             >
               <code className="font-mono text-xs break-all text-[var(--gray-11)] select-all">
                 {curlExample}
               </code>
-              <MotionIconButton
-                type="button"
+              <CopyButton
+                iconOnly
+                text={curlExample}
                 size="1"
                 variant="ghost"
-                whileTap={CONTROL_MOTION.tap}
-                transition={CONTROL_MOTION.transition}
-                onClick={() => void copyText(curlExample, "curl")}
+                onCopiedChange={setCopiedCurl}
                 aria-label={t("common.copy", "Copy")}
-              >
-                <TogglePop value={copiedCurl}>
-                  {copiedCurl ? <Check size={14} /> : <Copy size={14} />}
-                </TogglePop>
-              </MotionIconButton>
+              />
             </Flex>
           </Flex>
 

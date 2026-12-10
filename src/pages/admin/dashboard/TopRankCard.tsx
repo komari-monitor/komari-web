@@ -2,7 +2,7 @@ import type React from "react";
 import { Flex, Text } from "@radix-ui/themes";
 import type { TFunction } from "i18next";
 import { AnimatePresence, motion } from "motion/react";
-import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion";
+import { MOTION_DURATION, MOTION_EASE_CSS } from "@/lib/motion";
 import { AnimatedNumber } from "@/components/motion";
 import { Skeletonize } from "@/components/ui/skeleton";
 import {
@@ -116,7 +116,7 @@ export const TopRankCard = ({
                     style={{
                       width: `${percent}%`,
                       backgroundColor: `var(--${barColor}-9)`,
-                      transition: `width ${MOTION_DURATION.slow}s ${MOTION_EASE.out}`,
+                      transition: `width ${MOTION_DURATION.slow}s ${MOTION_EASE_CSS.out}`,
                     }}
                   />
                 </div>

@@ -945,3 +945,79 @@ span.km-skeletonize[data-skeleton]::before {
 .km-setting-card-skeleton[data-skeleton]::before {
   border-radius: var(--radius-3, 8px);
 }
+
+/* 滚轮数字单列：上下边缘柔和渐隐（Odometer），负 margin 抵消 padding 保持基线不变 */
+.km-rolling-digit-slot {
+  padding-block: 0.08em;
+  margin-block: -0.08em;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 14%,
+    #000 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 14%,
+    #000 86%,
+    transparent 100%
+  );
+}
+
+/* 复制成功时的柔和选中扫光（用于密钥 / 命令代码卡片） */
+.km-copy-flash {
+  position: relative;
+  overflow: hidden;
+  transition:
+    border-color var(--km-dur-base) var(--km-ease-standard),
+    background-color var(--km-dur-base) var(--km-ease-standard);
+}
+.km-copy-flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--accent-a4) 30%,
+    var(--accent-a5) 50%,
+    var(--accent-a4) 70%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+}
+.km-copy-flash[data-copied="true"] {
+  border-color: var(--accent-7);
+}
+.km-copy-flash[data-copied="true"]::after {
+  animation: km-copy-flash-sweep 420ms var(--km-ease-out) both;
+}
+
+@keyframes km-copy-flash-sweep {
+  0% {
+    opacity: 0.9;
+    transform: translateX(-100%);
+  }
+  70% {
+    opacity: 0.7;
+    transform: translateX(0%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(35%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .km-rolling-digit-slot {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .km-copy-flash[data-copied="true"]::after {
+    animation: none;
+  }
+}

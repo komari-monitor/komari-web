@@ -29,7 +29,7 @@ import PageHeader from "@/components/PageHeader";
 import { StepUpStatusPill } from "@/components/auth/TwoFactorStepUp";
 import { syncStepUpExpiry } from "@/components/auth/stepUpStore";
 import { Skeletonize, skeletonText } from "@/components/ui/skeleton";
-import { AutoHeight, Swap, TogglePop } from "@/components/motion";
+import { AnimatedNumber, AutoHeight, Swap, TogglePop } from "@/components/motion";
 import { MotionButton } from "@/components/ui/motion-radix";
 import {
   Table,
@@ -269,7 +269,7 @@ export default function ApiKeysPage() {
                     className="text-xs opacity-70"
                     style={{ fontVariantNumeric: "tabular-nums" }}
                   >
-                    {counts[statusKey]}
+                    <AnimatedNumber value={counts[statusKey]} />
                   </span>
                 </span>
               </SegmentedControl.Item>

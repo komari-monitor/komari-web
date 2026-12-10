@@ -17,6 +17,7 @@ const NodeTable = React.lazy(loadNodeTable);
 import { isRegionMatch } from "@/utils/regionHelper";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  BLUR_SWAP_MOTION,
   MOTION_DURATION,
   MOTION_EASE,
   MOTION_SPRING,
@@ -24,6 +25,7 @@ import {
   SURFACE_MOTION,
 } from "@/lib/motion";
 import { AutoHeight } from "@/components/motion";
+import { useKmReducedMotion } from "@/components/motion/MotionProvider";
 import Loading from "@/components/loading";
 import { Skeletonize, skeletonText } from "@/components/ui/skeleton";
 import "./NodeDisplay.css";
@@ -63,6 +65,7 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({
   liveLoading = false,
 }) => {
   const [t] = useTranslation();
+  const reduced = useKmReducedMotion();
   const [viewMode, setViewMode] = useLocalStorage<ViewMode>(
     "nodeViewMode",
     "grid",
@@ -335,17 +338,40 @@ const NodeDisplay: React.FC<NodeDisplayProps> = ({
         )}
       </AnimatePresence>
       {/* 搜索结果统计：数字变化时用等宽过渡，避免文字长度跳动 */}
-      <Flex justify="between" align="center" className="km-node-summary mt-km-block mb-km-group">
+      <Flex justify="between" align="center" className="km-node-summary relative mt-km-block mb-km-group">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
             key={searchTerm.trim() ? "search" : selectedGroup}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{
-              opacity: { duration: MOTION_DURATION.fast, ease: MOTION_EASE.standard },
-              y: MOTION_SPRING.snappy,
-            }}
+            initial={
+              reduced
+                ? { opacity: 0 }
+                : { opacity: 0, y: 4, filter: `blur(${BLUR_SWAP_MOTION.radius}px)` }
+            }
+            animate={
+              reduced
+                ? { opacity: 1, transition: { duration: 0 } }
+                : {
+                    opacity: 1,
+                    y: 0,
+                    filter: "blur(0px)",
+                    transition: {
+                      opacity: BLUR_SWAP_MOTION.fade,
+                      filter: BLUR_SWAP_MOTION.fade,
+                      y: MOTION_SPRING.snappy,
+                    },
+                    transitionEnd: { filter: "none" },
+                  }
+            }
+            exit={
+              reduced
+                ? { opacity: 0, transition: { duration: 0 } }
+                : {
+                    opacity: 0,
+                    y: -4,
+                    filter: `blur(${BLUR_SWAP_MOTION.radius}px)`,
+                    transition: BLUR_SWAP_MOTION.exitFade,
+                  }
+            }
             className="min-w-0"
           >
             {/* 节点列表 / live 数据未到：统计文字画成等宽的条，不先显示「共 0 台」 */}

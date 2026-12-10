@@ -1,9 +1,10 @@
 import type { NodeDetail } from "@/contexts/NodeDetailsContext";
-import { Flex, Button, Dialog, IconButton, TextArea, SegmentedControl } from "@radix-ui/themes";
-import { Copy, Download } from "lucide-react";
+import { Flex, Dialog, IconButton, TextArea, SegmentedControl } from "@radix-ui/themes";
+import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { CopyButton } from "@/components/motion";
 import type { Platform } from "./types";
-import { buildInstallCommand, copyText } from "./installCommand";
+import { buildInstallCommand } from "./installCommand";
 import useInstallOptions from "./useInstallOptions";
 import InstallOptionFields from "./InstallOptionFields";
 
@@ -25,8 +26,6 @@ export default function GenerateCommandButton({
       identityArgs: ["-t", node.token || ""],
     });
 
-  const copyToClipboard = (text: string) =>
-    copyText(text, t("copy_success", "已复制到剪贴板"));
   const { t } = useTranslation();
   return (
     <Dialog.Root>
@@ -76,13 +75,12 @@ export default function GenerateCommandButton({
           </Flex>
         </div>
         <Flex justify="center" mt="5">
-          <Button
+          <CopyButton
+            text={generateCommand}
+            iconSize={16}
             style={{ width: "100%" }}
-            onClick={() => copyToClipboard(generateCommand())}
-          >
-            <Copy size={16} />
-            {t("common.copy")}
-          </Button>
+            toastSuccess={t("copy_success", "已复制到剪贴板")}
+          />
         </Flex>
       </Dialog.Content>
     </Dialog.Root>

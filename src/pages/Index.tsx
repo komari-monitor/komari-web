@@ -118,7 +118,7 @@ const Index = () => {
             ) : (
               <>
                 <AnimatedNumber value={onlineSet.size} duration={MOTION_DURATION.slower} /> /{" "}
-                {nodeList?.length ?? 0}
+                <AnimatedNumber value={nodeList?.length ?? 0} duration={MOTION_DURATION.slower} />
               </>
             )}
           </Skeletonize>

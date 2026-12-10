@@ -1,7 +1,7 @@
 import { Flex, Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
-import { MOTION_DURATION, MOTION_EASE, MOTION_TRANSITION } from "@/lib/motion";
+import { MOTION_DURATION, MOTION_EASE_CSS, MOTION_TRANSITION } from "@/lib/motion";
 import { Skeletonize, skeletonText } from "@/components/ui/skeleton";
 import { useDashboardWidgetContext } from "@/components/admin/dashboard/widgetContext";
 import { formatBytes } from "@/utils/unitHelper";
@@ -201,7 +201,7 @@ export const TrafficWidget = ({
                           100
                         }%`,
                         backgroundColor: "var(--accent-9)",
-                        transition: `width ${MOTION_DURATION.slow}s ${MOTION_EASE.out}`,
+                        transition: `width ${MOTION_DURATION.slow}s ${MOTION_EASE_CSS.out}`,
                       }}
                     />
                   </div>

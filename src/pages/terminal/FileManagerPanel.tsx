@@ -881,7 +881,7 @@ const FileManagerPanel = ({
         <button type="button" className={toolbarButton} disabled={!selectedFile} onClick={() => beginAction("permissions")} title={t("file_manager.permissions", "Permissions")}>
           <KeyRound size={14} />
         </button>
-        <button type="button" className={`${toolbarButton} hover:!text-[#f48771]`} disabled={!selectedFile} onClick={() => setPendingDeleteFiles(selectedFiles)} title={t("file_manager.delete", "Delete")}>
+        <button type="button" className={`${toolbarButton} hover:!text-[#f48771]`} disabled={selectedFiles.length === 0} onClick={() => setPendingDeleteFiles(selectedFiles)} title={t("file_manager.delete", "Delete")}>
           <Trash2 size={14} />
         </button>
         <input

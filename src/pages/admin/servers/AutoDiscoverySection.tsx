@@ -1,12 +1,12 @@
 import React from "react";
 import { Flex, Button, Checkbox, Text, TextArea, SegmentedControl, Callout } from "@radix-ui/themes";
-import { Copy, Radar, Settings } from "lucide-react";
+import { Radar, Settings } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { LoadingSwap } from "@/components/motion";
+import { CopyButton, LoadingSwap } from "@/components/motion";
 import Loading from "@/components/loading";
 import type { Platform } from "./types";
-import { buildInstallCommand, copyText } from "./installCommand";
+import { buildInstallCommand } from "./installCommand";
 import useIsSnapshotBackend from "./useIsSnapshotBackend";
 import useInstallOptions from "./useInstallOptions";
 import OptionField from "./OptionField";
@@ -35,9 +35,6 @@ const AutoDiscoverySection = ({
       identityArgs: ["--auto-discovery", adKey],
       persistAutoDiscovery: true,
     });
-
-  const copyToClipboard = (text: string) =>
-    copyText(text, t("copy_success", "已复制到剪贴板"));
 
   // 设置未到：同一位置放骨架，到达后交叉淡化 + 高度弹簧（对话框里不能用整页骨架，会让整页淡一下）
   return (
@@ -146,13 +143,12 @@ const AutoDiscoverySection = ({
           value={generateCommand()}
         />
       </Flex>
-      <Button
+      <CopyButton
+        text={generateCommand}
+        iconSize={16}
         style={{ width: "100%" }}
-        onClick={() => copyToClipboard(generateCommand())}
-      >
-        <Copy size={16} />
-        {t("common.copy")}
-      </Button>
+        toastSuccess={t("copy_success", "已复制到剪贴板")}
+      />
     </Flex>
   );
   }

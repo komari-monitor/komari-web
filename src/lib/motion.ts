@@ -216,6 +216,20 @@ export const FEEDBACK_MOTION = {
   },
   /** 数值滚动（数字变化） */
   number: { duration: MOTION_DURATION.base, ease: MOTION_EASE.emphasized },
+  /** 滚轮数字单列位移（Odometer）：干脆利落、无回弹晃眼 */
+  roll: { type: "spring", stiffness: 440, damping: 34, mass: 0.72 },
+} as const;
+
+/**
+ * 轻量光学柔焦参数（仅用于小尺寸离散切换：状态徽标、复制按钮、下拉文案、折叠正文）。
+ * 严禁用于整页或长列表容器，避免 GPU 滤镜图层开销；落位后通过 transitionEnd 清除 filter。
+ */
+export const BLUR_SWAP_MOTION = {
+  /** 轻微失焦尺寸（px） */
+  radius: 2,
+  /** 进入/退出共用微缩与柔焦参数 */
+  fade: { duration: MOTION_DURATION.fast, ease: MOTION_EASE.standard },
+  exitFade: { duration: 0.09, ease: MOTION_EASE.in },
 } as const;
 
 /**

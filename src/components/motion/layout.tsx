@@ -1,6 +1,18 @@
 import React from "react";
-import { AnimatePresence, animate, motion, type AnimationPlaybackControls } from "motion/react";
-import { SKELETON_MOTION, SURFACE_MOTION } from "@/lib/motion";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  type AnimationPlaybackControls,
+  type Variants,
+} from "motion/react";
+import {
+  BLUR_SWAP_MOTION,
+  CONTROL_MOTION,
+  SKELETON_MOTION,
+  SURFACE_MOTION,
+} from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { useKmReducedMotion } from "./MotionProvider";
 import { SuppressReveal } from "./reveal";
 
@@ -163,3 +175,176 @@ export const LoadingSwap = ({
     )}
   </Swap>
 );
+
+/**
+ * 内容宽度变化时，外层宽度用弹簧跟过去（AutoHeight 的水平版本）。
+ * 用于按钮/徽标短文案切换（如 Copy -> Copied、下拉选项名变更）时不生硬跳宽；
+ * 动画结束恢复 width: auto，平时不干预布局。
+ */
+export const AutoWidth = React.forwardRef<
+  HTMLSpanElement,
+  React.HTMLAttributes<HTMLSpanElement> & {
+    disabled?: boolean;
+    threshold?: number;
+    innerClassName?: string;
+  }
+>(({ children, disabled = false, threshold = 1, innerClassName, style, className, ...props }, forwardedRef) => {
+  const outer = React.useRef<HTMLSpanElement>(null);
+  const inner = React.useRef<HTMLSpanElement>(null);
+  const last = React.useRef<number | null>(null);
+  const controls = React.useRef<AnimationPlaybackControls | null>(null);
+  const current = React.useRef<number>(0);
+  const reduced = useKmReducedMotion();
+  const skip = React.useRef(disabled || reduced);
+  skip.current = disabled || reduced;
+
+  React.useImperativeHandle(forwardedRef, () => outer.current as HTMLSpanElement);
+
+  React.useLayoutEffect(() => {
+    const outerEl = outer.current;
+    const innerEl = inner.current;
+    if (!outerEl || !innerEl || typeof ResizeObserver === "undefined") return;
+
+    const release = () => {
+      controls.current = null;
+      outerEl.style.width = "";
+      outerEl.style.overflow = "";
+    };
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const next = entry.borderBoxSize?.[0]?.inlineSize ?? innerEl.offsetWidth;
+      const prev = last.current;
+      last.current = next;
+      const visible = outerEl.offsetParent !== null || outerEl.getClientRects().length > 0;
+      if (prev === null || skip.current || !visible || Math.abs(next - prev) < threshold) {
+        if (controls.current) {
+          controls.current.stop();
+          release();
+        }
+        return;
+      }
+      const from = controls.current ? current.current : prev;
+      controls.current?.stop();
+      outerEl.style.overflow = "hidden";
+      outerEl.style.width = `${from}px`;
+      current.current = from;
+      const anim = animate(from, next, {
+        ...CONTROL_MOTION.transition,
+        onUpdate: (value) => {
+          current.current = value;
+          outerEl.style.width = `${value}px`;
+        },
+        onComplete: () => {
+          if (controls.current === anim) release();
+        },
+      });
+      controls.current = anim;
+    });
+    observer.observe(innerEl);
+    return () => {
+      observer.disconnect();
+      controls.current?.stop();
+      controls.current = null;
+    };
+  }, [threshold]);
+
+  return (
+    <span
+      ref={outer}
+      className={cn("inline-flex items-center align-middle", className)}
+      style={{ paddingBlock: 3, marginBlock: -3, ...style }}
+      {...props}
+    >
+      <span
+        ref={inner}
+        className={cn("inline-flex items-center whitespace-nowrap", innerClassName)}
+      >
+        {children}
+      </span>
+    </span>
+  );
+});
+AutoWidth.displayName = "AutoWidth";
+
+const MORPH_TEXT_VARIANTS: Variants = {
+  enter: ({ direction, reduced }: { direction: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 0 }
+      : {
+          opacity: 0,
+          y: direction * 4,
+          filter: `blur(${BLUR_SWAP_MOTION.radius}px)`,
+        },
+  center: ({ reduced }: { direction: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 1, transition: { duration: 0 } }
+      : {
+          opacity: 1,
+          y: 0,
+          filter: "blur(0px)",
+          transition: {
+            y: CONTROL_MOTION.transition,
+            opacity: BLUR_SWAP_MOTION.fade,
+            filter: BLUR_SWAP_MOTION.fade,
+          },
+          transitionEnd: { filter: "none" },
+        },
+  exit: ({ direction, reduced }: { direction: 1 | -1; reduced: boolean }) =>
+    reduced
+      ? { opacity: 0, transition: { duration: 0 } }
+      : {
+          opacity: 0,
+          y: -direction * 4,
+          filter: `blur(${BLUR_SWAP_MOTION.radius}px)`,
+          transition: {
+            y: BLUR_SWAP_MOTION.exitFade,
+            opacity: BLUR_SWAP_MOTION.exitFade,
+            filter: BLUR_SWAP_MOTION.exitFade,
+          },
+        },
+};
+
+/**
+ * 行内短文案柔焦切换（宽度弹簧 + 微位移 + 2px 柔焦）：
+ * 适用于按钮文案（Copy -> Copied）、下拉选中值等，不生硬跳宽。
+ */
+export const MorphText = ({
+  swapKey,
+  children,
+  direction = 1,
+  className,
+}: {
+  swapKey?: React.Key;
+  children: React.ReactNode;
+  direction?: 1 | -1;
+  className?: string;
+}) => {
+  const reduced = useKmReducedMotion();
+  const resolvedKey =
+    swapKey ??
+    (typeof children === "string" || typeof children === "number"
+      ? children
+      : "content");
+  const custom = { direction, reduced };
+
+  return (
+    <AutoWidth className={className}>
+      <span className="relative inline-flex items-center">
+        <AnimatePresence mode="popLayout" initial={false} custom={custom}>
+          <motion.span
+            key={resolvedKey}
+            custom={custom}
+            variants={MORPH_TEXT_VARIANTS}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            className="inline-flex items-center gap-1 whitespace-nowrap"
+          >
+            {children}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+    </AutoWidth>
+  );
+};
