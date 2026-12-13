@@ -13,10 +13,12 @@ import {
   Tabs,
   Text,
   TextField,
+  Tooltip,
 } from "@radix-ui/themes";
 import {
   Blocks,
   FileText,
+  Info,
   RefreshCw,
   Settings2,
   Trash2,
@@ -378,6 +380,18 @@ export default function PluginsPage() {
                                     ? ` · ${displayText(plugin.author)}`
                                     : ""}
                                 </Text>
+                                {plugin.requires_split_public_origin && (
+                                  <Tooltip
+                                    content={t("plugin.split_origin_required", "Some declared features require split public origin mode (KOMARI_PANEL_LISTEN; admin-bridged routes and read-only GET /api/plugin/<short>/* routes remain available on single port): {{caps}}", {
+                                      caps: (plugin.split_origin_capabilities ?? []).join(", "),
+                                    })}
+                                  >
+                                    <Badge size="1" variant="soft" color="gray" className="cursor-help inline-flex items-center gap-1">
+                                      <Info size={11} />
+                                      {t("plugin.split_origin_badge", "Single-port note")}
+                                    </Badge>
+                                  </Tooltip>
+                                )}
                               </Flex>
                               {displayText(plugin.description) && (
                                 <Text size="2" color="gray" className="truncate">
@@ -463,15 +477,6 @@ export default function PluginsPage() {
                         {reviewRequired && !needsTierConfirm && <Flex><Button size="1" variant="soft" color="orange" onClick={() => setPendingApproval({ short: plugin.short, digest: review!.digest })}>
                           {t("plugin.permission_overview.review_needed", "Package approval required")}
                         </Button></Flex>}
-                        {plugin.requires_split_public_origin && (
-                          <Callout.Root color="amber" size="1">
-                            <Callout.Text>
-                              {t("plugin.split_origin_required", "Some declared features require split public origin mode (KOMARI_PANEL_LISTEN): {{caps}}", {
-                                caps: (plugin.split_origin_capabilities ?? []).join(", "),
-                              })}
-                            </Callout.Text>
-                          </Callout.Root>
-                        )}
                         {plugin.last_error && (
                           <Callout.Root color="red" size="1">
                             <Callout.Text>

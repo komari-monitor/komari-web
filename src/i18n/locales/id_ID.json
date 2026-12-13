@@ -1503,7 +1503,8 @@
       "alert_traffic_report_weekly": "Laporan trafik mingguan",
       "alert_traffic_report_monthly": "Laporan trafik bulanan",
       "alert_return_route": "Rute balik",
-      "alert_mainland_reachability": "Keterjangkauan dari Tiongkok daratan"
+      "alert_mainland_reachability": "Keterjangkauan dari Tiongkok daratan",
+      "alert_plugin": "Notifikasi plugin"
     },
     "settings_save_failed": "Gagal menyimpan pengaturan",
     "settings_saved": "Pengaturan berhasil disimpan",
