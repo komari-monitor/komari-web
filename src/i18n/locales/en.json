@@ -1320,7 +1320,8 @@
     "confirm_execution_tier_hint": "Confirm an execution tier (e.g. Tier 1 network sandbox) before this plugin can run Agent tasks.",
     "saving_and_reloading": "Saving and reloading...",
     "save_and_reload": "Save and reload",
-    "split_origin_required": "Some declared features require split public origin mode (KOMARI_PANEL_LISTEN; read-only GET /api/plugin/<short>/* routes remain available on single port): {{caps}}",
+    "split_origin_badge": "Single-port note",
+    "split_origin_required": "Some declared features require split public origin mode (KOMARI_PANEL_LISTEN; admin-bridged routes and read-only GET /api/plugin/<short>/* routes remain available on single port): {{caps}}",
     "package_review": {
       "data_access": {
         "privateMonitoring": "Read monitoring data on private sites",
@@ -1877,7 +1878,8 @@
       "alert_traffic_report_weekly": "Weekly traffic report",
       "alert_traffic_report_monthly": "Monthly traffic report",
       "alert_return_route": "Return route",
-      "alert_mainland_reachability": "Mainland China reachability"
+      "alert_mainland_reachability": "Mainland China reachability",
+      "alert_plugin": "Plugin notifications"
     },
     "settings_save_failed": "Failed to Save Settings",
     "settings_saved": "Settings Saved",

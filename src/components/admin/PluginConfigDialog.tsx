@@ -109,12 +109,16 @@ export default function PluginConfigDialog({ plugin, onClose, onSaved }: Props) 
           )}
         </Flex>
         <Flex justify="end" gap="3" mt="4" className="shrink-0">
-          <Button variant="soft" color="gray" disabled={saving} onClick={onClose}>{t("common.cancel", "Cancel")}</Button>
-          <Button disabled={loading || saving || !editable} onClick={save}>
-            {saving
-              ? plugin.enabled ? t("plugin.saving_and_reloading", "Saving and reloading...") : t("plugin.saving", "Saving...")
-              : plugin.enabled ? t("plugin.save_and_reload", "Save and reload") : t("common.save", "Save")}
+          <Button variant="soft" color="gray" disabled={saving} onClick={onClose}>
+            {editable ? t("common.cancel", "Cancel") : t("common.close", "Close")}
           </Button>
+          {editable && (
+            <Button disabled={loading || saving} onClick={save}>
+              {saving
+                ? plugin.enabled ? t("plugin.saving_and_reloading", "Saving and reloading...") : t("plugin.saving", "Saving...")
+                : plugin.enabled ? t("plugin.save_and_reload", "Save and reload") : t("common.save", "Save")}
+            </Button>
+          )}
         </Flex>
       </Dialog.Content>
     </Dialog.Root>

@@ -2,7 +2,7 @@ export const alertKinds = [
  "offline", "online", "load", "traffic", "traffic_usage", "qga",
  "expire", "renew", "login", "ping_loss",
  "ping_latency", "traffic_report_daily", "traffic_report_weekly",
- "traffic_report_monthly", "return_route", "mainland_reachability",
+ "traffic_report_monthly", "return_route", "mainland_reachability", "plugin",
 ] as const;
 export type NotificationRoutes = Record<string, string[]>;
 

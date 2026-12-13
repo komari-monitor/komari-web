@@ -1320,7 +1320,8 @@
     "confirm_execution_tier_hint": "此插件为历史迁移包，需先在审批中确认执行档位（如 Tier 1 联网沙箱），确认后即可显示并使用「Agent 目标」。",
     "save_and_reload": "保存并重载",
     "saving_and_reloading": "保存并重载中...",
-    "split_origin_required": "此插件声明了需独立公开域（KOMARI_PANEL_LISTEN）才会生效的能力（仅 GET /api/plugin/<short>/* 只读路由在单端口模式下仍可用）：{{caps}}",
+    "split_origin_badge": "单端口提示",
+    "split_origin_required": "此插件声明了需独立公开域（KOMARI_PANEL_LISTEN）才会完全生效的能力（后台桥接路由及只读 GET /api/plugin/<short>/* 在单端口模式下仍可用）：{{caps}}",
     "package_review": {
       "data_access": {
         "privateMonitoring": "读取私密站点的监控数据",
@@ -1877,7 +1878,8 @@
       "alert_traffic_report_weekly": "流量周报",
       "alert_traffic_report_monthly": "流量月报",
       "alert_return_route": "回程线路",
-      "alert_mainland_reachability": "大陆连通性"
+      "alert_mainland_reachability": "大陆连通性",
+      "alert_plugin": "插件通知"
     },
     "settings_save_failed": "保存设置失败",
     "settings_saved": "设置已保存",

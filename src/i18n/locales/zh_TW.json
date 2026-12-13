@@ -1538,7 +1538,8 @@
       "alert_traffic_report_weekly": "流量週報",
       "alert_traffic_report_monthly": "流量月報",
       "alert_return_route": "回程線路",
-      "alert_mainland_reachability": "中國大陸連通性"
+      "alert_mainland_reachability": "中國大陸連通性",
+      "alert_plugin": "外掛通知"
     },
     "settings_save_failed": "儲存設定失敗",
     "settings_saved": "設定已儲存",

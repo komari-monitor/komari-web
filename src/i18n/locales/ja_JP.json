@@ -1503,7 +1503,8 @@
       "alert_traffic_report_weekly": "通信量の週次レポート",
       "alert_traffic_report_monthly": "通信量の月次レポート",
       "alert_return_route": "復路回線",
-      "alert_mainland_reachability": "中国本土からの到達性"
+      "alert_mainland_reachability": "中国本土からの到達性",
+      "alert_plugin": "プラグイン通知"
     },
     "settings_save_failed": "設定の保存に失敗しました",
     "settings_saved": "設定が保存されました",
