@@ -16,6 +16,7 @@ export interface SettingsResponse {
   o_auth_provider: string;
   o_auth_enabled: boolean;
   ssrf_protection_enabled: boolean;
+  mcp_enabled?: boolean;
   custom_head: string;
   metric_rollup_minute_retention_minutes?: number;
   metric_rollup_five_minute_retention_minutes?: number;

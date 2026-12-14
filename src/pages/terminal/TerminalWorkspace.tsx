@@ -578,6 +578,7 @@ export const TerminalPaneStage = ({
                 padding={padding}
                 twoFaEnabled={twoFaEnabled}
                 shellIntegration={terminalSettings.shellIntegration}
+                sessionRetentionMinutes={terminalSettings.sessionRetentionMinutes}
                 disconnectMessage={disconnectMessage}
                 onApiChange={(api) => onApiChange(tab.id, api)}
                 onLatencyChange={(latency) => onLatencyChange(tab.id, latency)}

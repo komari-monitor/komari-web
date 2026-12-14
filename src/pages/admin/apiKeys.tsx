@@ -15,6 +15,9 @@ import {
   TextField,
 } from "@radix-ui/themes";
 import {
+  Bot,
+  Check,
+  Copy,
   KeyRound,
   MoreHorizontal,
   Pencil,
@@ -44,6 +47,8 @@ import { api, errorMessage } from "@/lib/http";
 import { CONTENT_MOTION, CONTROL_MOTION, MOTION_DURATION, MOTION_EASE } from "@/lib/motion";
 import { useRouteQuery } from "@/lib/routeData";
 import { apiKeysQuery } from "@/routeQueries/admin";
+import { settingsQuery } from "@/routeQueries/settings";
+import { saveSettings } from "@/pages/admin/settings/shared/request";
 import ApiKeyFormDialog from "./apiKeys/ApiKeyFormDialog";
 import ApiKeyRotateDialog from "./apiKeys/ApiKeyRotateDialog";
 import ApiKeySecretDialog from "./apiKeys/ApiKeySecretDialog";
@@ -83,6 +88,58 @@ export default function ApiKeysPage() {
   const [search, setSearch] = React.useState("");
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
   const [highlightId, setHighlightId] = React.useState<string | null>(null);
+  const settingsQ = useRouteQuery(settingsQuery);
+  const mcpEnabled = Boolean(settingsQ.data?.mcp_enabled);
+  const [savingMcp, setSavingMcp] = React.useState(false);
+  const [mcpGuideTab, setMcpGuideTab] = React.useState<"claude" | "json">("claude");
+  const [copiedField, setCopiedField] = React.useState<string | null>(null);
+
+  const mcpEndpointUrl =
+    typeof window !== "undefined" ? `${window.location.origin}/api/mcp` : "/api/mcp";
+  const mcpClaudeCmd = `claude mcp add --transport http komari ${mcpEndpointUrl} --header "Authorization: Bearer <YOUR_API_KEY>"`;
+  const mcpJsonConfig = JSON.stringify(
+    {
+      mcpServers: {
+        komari: {
+          type: "http",
+          url: mcpEndpointUrl,
+          headers: {
+            Authorization: "Bearer <YOUR_API_KEY>",
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+
+  const copyMcpText = async (field: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      toast.success(t("common.copied", "Copied"));
+      window.setTimeout(() => {
+        setCopiedField((cur) => (cur === field ? null : cur));
+      }, 1800);
+    } catch {
+      toast.error(t("common.copy_failed", "Copy failed"));
+    }
+  };
+
+  const handleToggleMcp = async (next: boolean) => {
+    setSavingMcp(true);
+    try {
+      await saveSettings({ mcp_enabled: next }, t);
+      if (settingsQ.data) {
+        settingsQ.setData({ ...settingsQ.data, mcp_enabled: next });
+      }
+      await settingsQ.reload();
+    } catch {
+      // saveSettings handles error toast
+    } finally {
+      setSavingMcp(false);
+    }
+  };
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [formMode, setFormMode] = React.useState<"create" | "edit">("create");
@@ -254,6 +311,88 @@ export default function ApiKeysPage() {
         }
       />
 
+      <Card size="2">
+        <Flex direction="column" gap="3">
+          <Flex align="center" justify="between" wrap="wrap" gap="3">
+            <Flex align="center" gap="2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-2)] bg-[var(--accent-3)] text-[var(--accent-11)]">
+                <Bot size={16} />
+              </div>
+              <Flex direction="column" gap="0.5">
+                <Flex align="center" gap="2">
+                  <Text size="3" weight="bold">
+                    {t("apiKeys.mcp.title")}
+                  </Text>
+                  <Badge color={mcpEnabled ? "green" : "gray"} variant="soft" size="1">
+                    {mcpEnabled ? t("apiKeys.mcp.status_on") : t("apiKeys.mcp.status_off")}
+                  </Badge>
+                </Flex>
+                <Text size="1" color="gray">
+                  {t("apiKeys.mcp.description")}
+                </Text>
+              </Flex>
+            </Flex>
+            <Switch
+              checked={mcpEnabled}
+              disabled={savingMcp || (settingsQ.loading && !settingsQ.data)}
+              onCheckedChange={handleToggleMcp}
+            />
+          </Flex>
+
+          {mcpEnabled ? (
+            <Flex direction="column" gap="2" className="border-t border-[var(--gray-a4)] pt-3">
+              <Flex align="center" justify="between" wrap="wrap" gap="2">
+                <Flex align="center" gap="2" wrap="wrap">
+                  <Text size="1" weight="bold" color="gray">
+                    {t("apiKeys.mcp.endpoint_label")}:
+                  </Text>
+                  <code className="rounded bg-[var(--gray-a3)] px-2 py-0.5 font-mono text-xs">
+                    {mcpEndpointUrl}
+                  </code>
+                  <IconButton
+                    type="button"
+                    size="1"
+                    variant="ghost"
+                    onClick={() => copyMcpText("url", mcpEndpointUrl)}
+                    aria-label={t("apiKeys.mcp.copy_url")}
+                  >
+                    {copiedField === "url" ? <Check size={13} /> : <Copy size={13} />}
+                  </IconButton>
+                </Flex>
+                <SegmentedControl.Root
+                  size="1"
+                  value={mcpGuideTab}
+                  onValueChange={(v) => setMcpGuideTab(v as "claude" | "json")}
+                >
+                  <SegmentedControl.Item value="claude">Claude Code</SegmentedControl.Item>
+                  <SegmentedControl.Item value="json">MCP JSON</SegmentedControl.Item>
+                </SegmentedControl.Root>
+              </Flex>
+              <div className="relative rounded-[var(--radius-2)] bg-[var(--gray-a2)] p-2.5 pr-9">
+                <pre className="overflow-x-auto font-mono text-xs leading-5 text-[var(--gray-12)]">
+                  {mcpGuideTab === "claude" ? mcpClaudeCmd : mcpJsonConfig}
+                </pre>
+                <IconButton
+                  type="button"
+                  size="1"
+                  variant="ghost"
+                  className="absolute top-2 right-2"
+                  onClick={() =>
+                    copyMcpText("snippet", mcpGuideTab === "claude" ? mcpClaudeCmd : mcpJsonConfig)
+                  }
+                  aria-label={t("apiKeys.mcp.copy_config")}
+                >
+                  {copiedField === "snippet" ? <Check size={13} /> : <Copy size={13} />}
+                </IconButton>
+              </div>
+              <Text size="1" color="gray">
+                {t("apiKeys.mcp.hint")}
+              </Text>
+            </Flex>
+          ) : null}
+        </Flex>
+      </Card>
+
       <Flex justify="between" align="center" wrap="wrap" gap="3">
         <div className="max-w-full overflow-x-auto pb-0.5">
           <SegmentedControl.Root
@@ -386,6 +525,11 @@ export default function ApiKeysPage() {
                                   {item.is_legacy ? (
                                     <Badge color="amber" variant="soft" size="1">
                                       {t("apiKeys.legacy_badge")}
+                                    </Badge>
+                                  ) : null}
+                                  {item.data_masking ? (
+                                    <Badge color="teal" variant="soft" size="1">
+                                      {t("apiKeys.data_masking_badge")}
                                     </Badge>
                                   ) : null}
                                 </Flex>

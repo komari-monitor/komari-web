@@ -10,6 +10,7 @@ import {
   Dialog,
   Flex,
   Select,
+  Switch,
   Text,
   TextArea,
   TextField,
@@ -33,6 +34,7 @@ import {
   scopeI18nKey,
   type ApiKeyItem,
   type ScopeCatalogItem,
+  type ScopePreset,
 } from "./types";
 
 type ExpirationPreset = "keep" | "7d" | "30d" | "90d" | "365d" | "custom" | "never";
@@ -81,6 +83,7 @@ export default function ApiKeyFormDialog({
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [scopes, setScopes] = React.useState<string[]>(["nodes:read"]);
+  const [dataMasking, setDataMasking] = React.useState(false);
   const [expirationPreset, setExpirationPreset] = React.useState<ExpirationPreset>("90d");
   const [customExpiry, setCustomExpiry] = React.useState("");
   const [allowedIpsText, setAllowedIpsText] = React.useState("");
@@ -99,6 +102,7 @@ export default function ApiKeyFormDialog({
       setName(initialKey.name);
       setDescription(initialKey.description || "");
       setScopes(initialKey.scopes.length > 0 ? [...initialKey.scopes] : ["nodes:read"]);
+      setDataMasking(Boolean(initialKey.data_masking));
       setExpirationPreset(initialKey.expires_at ? "keep" : "never");
       setCustomExpiry(defaultCustomLocalDatetime());
       setAllowedIpsText((initialKey.allowed_ips || []).join("\n"));
@@ -106,6 +110,7 @@ export default function ApiKeyFormDialog({
       setName("");
       setDescription("");
       setScopes(["nodes:read"]);
+      setDataMasking(false);
       setExpirationPreset("90d");
       setCustomExpiry(defaultCustomLocalDatetime());
       setAllowedIpsText("");
@@ -118,7 +123,9 @@ export default function ApiKeyFormDialog({
     mode === "edit" && initialKey
       ? !arraysEqualSorted(scopes, initialKey.scopes)
       : false;
-  const requires2FA = twoFaEnabled && (mode === "create" || scopesChanged);
+  const maskingRelaxed =
+    mode === "edit" && Boolean(initialKey?.data_masking) && !dataMasking;
+  const requires2FA = twoFaEnabled && (mode === "create" || scopesChanged || maskingRelaxed);
 
   const groupedScopes = React.useMemo(() => {
     const groups = new Map<string, ScopeCatalogItem[]>();
@@ -149,8 +156,11 @@ export default function ApiKeyFormDialog({
     });
   };
 
-  const applyPreset = (presetScopes: string[]) => {
-    setScopes([...presetScopes]);
+  const applyPreset = (preset: ScopePreset) => {
+    setScopes([...preset.scopes]);
+    if (preset.dataMasking !== undefined) {
+      setDataMasking(preset.dataMasking);
+    }
   };
 
   const submitForm = async (submittedOtp?: string) => {
@@ -212,6 +222,7 @@ export default function ApiKeyFormDialog({
             name: trimmedName,
             description: description.trim(),
             scopes,
+            data_masking: dataMasking,
             allowed_ips: allowedIps,
             ...(expiresAt ? { expires_at: expiresAt } : {}),
             ...(expiresInDays !== undefined ? { expires_in_days: expiresInDays } : {}),
@@ -228,6 +239,7 @@ export default function ApiKeyFormDialog({
           name: trimmedName,
           description: description.trim(),
           scopes,
+          data_masking: dataMasking,
           allowed_ips: allowedIps,
           ...(clearExpiration ? { clear_expiration: true } : {}),
           ...(expiresAt ? { expires_at: expiresAt } : {}),
@@ -367,7 +379,9 @@ export default function ApiKeyFormDialog({
                 </Text>
                 <Flex gap="1" wrap="wrap">
                   {SCOPE_PRESETS.map((preset) => {
-                    const active = arraysEqualSorted(scopes, preset.scopes);
+                    const active =
+                      arraysEqualSorted(scopes, preset.scopes) &&
+                      (preset.dataMasking === undefined || dataMasking === preset.dataMasking);
                     return (
                       <MotionButton
                         key={preset.id}
@@ -377,7 +391,7 @@ export default function ApiKeyFormDialog({
                         color={preset.id === "full_admin" ? "amber" : undefined}
                         whileTap={CONTROL_MOTION.tap}
                         transition={CONTROL_MOTION.transition}
-                        onClick={() => applyPreset(preset.scopes)}
+                        onClick={() => applyPreset(preset)}
                         disabled={saving}
                       >
                         {t(`apiKeys.presets.${preset.id}`)}
@@ -466,6 +480,24 @@ export default function ApiKeyFormDialog({
                 ) : null}
               </AnimatePresence>
             </Flex>
+
+            <Card variant="surface" size="1">
+              <Flex align="center" justify="between" gap="3">
+                <Flex direction="column" gap="1">
+                  <Text size="2" weight="bold">
+                    {t("apiKeys.form.data_masking")}
+                  </Text>
+                  <Text size="1" color="gray">
+                    {t("apiKeys.form.data_masking_hint")}
+                  </Text>
+                </Flex>
+                <Switch
+                  checked={dataMasking}
+                  onCheckedChange={setDataMasking}
+                  disabled={saving}
+                />
+              </Flex>
+            </Card>
 
             <Flex direction="column" gap="1">
               <Text as="label" size="2" weight="bold">

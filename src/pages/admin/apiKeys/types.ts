@@ -17,6 +17,7 @@ export type ApiKeyItem = {
   masked_key: string;
   scopes: string[];
   allowed_ips: string[];
+  data_masking: boolean;
   enabled: boolean;
   status: ApiKeyStatus;
   expires_at?: string;
@@ -34,14 +35,20 @@ export type ApiKeysListResponse = {
 };
 
 export type ScopePreset = {
-  id: "readonly" | "operations" | "remote" | "full_admin";
+  id: "readonly" | "ai_readonly" | "operations" | "remote" | "full_admin";
   scopes: string[];
+  dataMasking?: boolean;
 };
 
 export const SCOPE_PRESETS: ScopePreset[] = [
   {
     id: "readonly",
     scopes: ["nodes:read", "tasks:read", "notifications:read", "system:read"],
+  },
+  {
+    id: "ai_readonly",
+    scopes: ["nodes:read", "tasks:read", "notifications:read", "system:read"],
+    dataMasking: true,
   },
   {
     id: "operations",

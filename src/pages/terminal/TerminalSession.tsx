@@ -13,8 +13,10 @@ import { toast } from "sonner";
 import { getRPC2Client } from "@/contexts/RPC2Context";
 import { createRandomId } from "@/utils/randomId";
 import {
+  clampTerminalSessionRetentionMinutes,
   DEFAULT_TERMINAL_OPTIONS,
   DEFAULT_TERMINAL_PADDING,
+  DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES,
 } from "./terminalDefaults";
 import {
   applyAgentMeta,
@@ -44,6 +46,7 @@ interface TerminalSessionProps {
   padding?: number;
   twoFaEnabled: boolean;
   shellIntegration?: boolean;
+  sessionRetentionMinutes?: number;
   disconnectMessage: string;
   onApiChange: (api: TerminalSessionApi | null) => void;
   onLatencyChange?: (latencyMs: number | null) => void;
@@ -52,8 +55,9 @@ interface TerminalSessionProps {
 }
 
 const RECONNECT_INTERVAL = 1000;
-// 与 Server/Agent 的会话保留窗口（5 分钟）保持一致，Agent 离线恢复后会话仍可续用。
-const RECONNECT_WINDOW = 5 * 60 * 1000;
+// 与 Server/Agent 的会话保留窗口（默认 30 分钟，支持自定义）保持一致，Agent 离线恢复后会话仍可续用。
+const DEFAULT_RECONNECT_WINDOW_MS =
+  DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES * 60 * 1000;
 // 被控端通常几百毫秒内就附着上，等待提示延迟出现，避免每次打开都闪一下。
 const WAITING_HINT_DELAY = 800;
 
@@ -80,6 +84,7 @@ const TerminalSession = ({
   padding = DEFAULT_TERMINAL_PADDING,
   twoFaEnabled,
   shellIntegration = true,
+  sessionRetentionMinutes = DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES,
   disconnectMessage,
   onApiChange,
   onLatencyChange,
@@ -89,6 +94,9 @@ const TerminalSession = ({
   const hostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   const shellIntegrationRef = useRef(shellIntegration);
+  const sessionRetentionMinutesRef = useRef(
+    clampTerminalSessionRetentionMinutes(sessionRetentionMinutes),
+  );
   const disconnectMessageRef = useRef(disconnectMessage);
   const onApiChangeRef = useRef(onApiChange);
   const onLatencyChangeRef = useRef(onLatencyChange);
@@ -102,6 +110,9 @@ const TerminalSession = ({
 
   activeRef.current = active;
   shellIntegrationRef.current = shellIntegration;
+  sessionRetentionMinutesRef.current = clampTerminalSessionRetentionMinutes(
+    sessionRetentionMinutes,
+  );
   tRef.current = t;
 
   useEffect(() => {
@@ -746,6 +757,10 @@ const TerminalSession = ({
           "shell_integration",
           shellIntegrationRef.current ? "1" : "0",
         );
+        params.set(
+          "keepalive_seconds",
+          String(sessionRetentionMinutesRef.current * 60),
+        );
       }
       params.set("client_id", clientId);
       const query = params.toString();
@@ -885,7 +900,11 @@ const TerminalSession = ({
     const scheduleReconnect = () => {
       const now = Date.now();
       if (reconnectDeadline === null) {
-        reconnectDeadline = now + RECONNECT_WINDOW;
+        const windowMs =
+          sessionRetentionMinutesRef.current > 0
+            ? sessionRetentionMinutesRef.current * 60 * 1000
+            : DEFAULT_RECONNECT_WINDOW_MS;
+        reconnectDeadline = now + windowMs;
       }
       if (now >= reconnectDeadline) {
         hideReconnectingToast();

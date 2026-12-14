@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: SettingsResponse = {
   o_auth_provider: "",
   o_auth_enabled: false,
   ssrf_protection_enabled: false,
+  mcp_enabled: false,
   custom_head: "",
   CreatedAt: "",
   UpdatedAt: "",

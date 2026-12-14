@@ -11,6 +11,9 @@ export const MIN_TERMINAL_FONT_SIZE = 10;
 export const MAX_TERMINAL_FONT_SIZE = 32;
 export const DEFAULT_TERMINAL_CONVERT_EOL = false;
 export const DEFAULT_TERMINAL_SHELL_INTEGRATION = true;
+export const DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES = 30;
+export const MIN_TERMINAL_SESSION_RETENTION_MINUTES = 1;
+export const MAX_TERMINAL_SESSION_RETENTION_MINUTES = 1440;
 export const DEFAULT_TERMINAL_PADDING = 16;
 
 export const DEFAULT_TERMINAL_BACKGROUND_URL = "";
@@ -35,6 +38,7 @@ export interface TerminalSettings {
   fontSize: number;
   convertEol: boolean;
   shellIntegration: boolean;
+  sessionRetentionMinutes: number;
   backgroundUrl: string;
   backgroundOffsetX: number;
   backgroundOffsetY: number;
@@ -48,6 +52,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   fontSize: DEFAULT_TERMINAL_FONT_SIZE,
   convertEol: DEFAULT_TERMINAL_CONVERT_EOL,
   shellIntegration: DEFAULT_TERMINAL_SHELL_INTEGRATION,
+  sessionRetentionMinutes: DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES,
   backgroundUrl: DEFAULT_TERMINAL_BACKGROUND_URL,
   backgroundOffsetX: DEFAULT_TERMINAL_BACKGROUND_OFFSET_X,
   backgroundOffsetY: DEFAULT_TERMINAL_BACKGROUND_OFFSET_Y,
@@ -98,6 +103,16 @@ export const clampTerminalFontSize = (value: number): number => {
   return Math.min(
     MAX_TERMINAL_FONT_SIZE,
     Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(value)),
+  );
+};
+
+export const clampTerminalSessionRetentionMinutes = (value: number): number => {
+  if (!Number.isFinite(value)) {
+    return DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES;
+  }
+  return Math.min(
+    MAX_TERMINAL_SESSION_RETENTION_MINUTES,
+    Math.max(MIN_TERMINAL_SESSION_RETENTION_MINUTES, Math.round(value)),
   );
 };
 
@@ -184,6 +199,10 @@ export const parseTerminalSettings = (value: unknown): TerminalSettings => {
     typeof record.shellIntegration === "boolean"
       ? record.shellIntegration
       : DEFAULT_TERMINAL_SHELL_INTEGRATION;
+  const sessionRetentionMinutes =
+    typeof record.sessionRetentionMinutes === "number"
+      ? clampTerminalSessionRetentionMinutes(record.sessionRetentionMinutes)
+      : DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES;
   const backgroundUrl =
     typeof record.backgroundUrl === "string"
       ? record.backgroundUrl.trim()
@@ -213,6 +232,7 @@ export const parseTerminalSettings = (value: unknown): TerminalSettings => {
     fontSize,
     convertEol,
     shellIntegration,
+    sessionRetentionMinutes,
     backgroundUrl,
     backgroundOffsetX,
     backgroundOffsetY,
