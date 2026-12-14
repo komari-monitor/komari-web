@@ -1999,6 +1999,23 @@
     "duplicate_tab": "タブを複製",
     "export_text": "テキストをエクスポート",
     "find": "検索",
+    "hover": {
+      "cmdline": "コマンドライン",
+      "command_status": "コマンド状態",
+      "copy_cwd": "クリックして作業ディレクトリをコピー",
+      "cwd": "現在の作業ディレクトリ",
+      "exit_code": "終了コード {{code}}",
+      "hide_details": "詳細情報を非表示",
+      "pid": "プロセス ID (PID)",
+      "prompt_input": "Prompt input",
+      "quality_basic": "基本",
+      "quality_none": "無効",
+      "quality_rich": "リッチ",
+      "running": "実行中",
+      "seen_sequences": "Seen sequences",
+      "shell_integration": "Shell インテグレーション",
+      "show_details": "詳細情報を表示"
+    },
     "no_active_connection": "アクティブな接続はありません",
     "otp_invalid": "2FAコードが無効または期限切れです",
     "reconnecting": "接続が切断されました。再接続しています...",
@@ -2055,6 +2072,8 @@
       "increase_scale": "拡大",
       "refresh_hint": "設定は即座に反映されますが、すでに出力された内容や一部のフォント描画にはページの再読み込みが必要な場合があります。",
       "reset": "デフォルトに戻す",
+      "shell_integration": "Shell インテグレーション",
+      "shell_integration_desc": "軽量スクリプトを注入して作業ディレクトリ・コマンド状態・終了コードを取得します（新しいタブから有効）",
       "title": "ターミナル設定"
     },
     "split": {

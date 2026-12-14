@@ -12,6 +12,7 @@ export interface TerminalTab {
   uuid: string;
   title: string;
   terminalTitle?: string;
+  customTitle?: boolean;
   color: string | null;
   requestId?: string;
 }

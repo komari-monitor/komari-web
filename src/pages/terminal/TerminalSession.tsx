@@ -16,6 +16,14 @@ import {
   DEFAULT_TERMINAL_OPTIONS,
   DEFAULT_TERMINAL_PADDING,
 } from "./terminalDefaults";
+import {
+  applyAgentMeta,
+  applyOsc133,
+  applyOsc633,
+  applyOsc7,
+  createInitialShellInfo,
+  type TerminalShellInfo,
+} from "./shellIntegration";
 
 export interface TerminalSessionApi {
   terminal: Terminal;
@@ -35,10 +43,12 @@ interface TerminalSessionProps {
   hasBackground?: boolean;
   padding?: number;
   twoFaEnabled: boolean;
+  shellIntegration?: boolean;
   disconnectMessage: string;
   onApiChange: (api: TerminalSessionApi | null) => void;
   onLatencyChange?: (latencyMs: number | null) => void;
   onTitleChange?: (title: string) => void;
+  onShellInfoChange?: (info: TerminalShellInfo) => void;
 }
 
 const RECONNECT_INTERVAL = 1000;
@@ -69,17 +79,21 @@ const TerminalSession = ({
   hasBackground = false,
   padding = DEFAULT_TERMINAL_PADDING,
   twoFaEnabled,
+  shellIntegration = true,
   disconnectMessage,
   onApiChange,
   onLatencyChange,
   onTitleChange,
+  onShellInfoChange,
 }: TerminalSessionProps) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
+  const shellIntegrationRef = useRef(shellIntegration);
   const disconnectMessageRef = useRef(disconnectMessage);
   const onApiChangeRef = useRef(onApiChange);
   const onLatencyChangeRef = useRef(onLatencyChange);
   const onTitleChangeRef = useRef(onTitleChange);
+  const onShellInfoChangeRef = useRef(onShellInfoChange);
   const apiRef = useRef<TerminalSessionApi | null>(null);
   const syncWebglRef = useRef<((shouldEnable: boolean) => void) | null>(null);
   const toastId = useId();
@@ -87,6 +101,7 @@ const TerminalSession = ({
   const tRef = useRef(t);
 
   activeRef.current = active;
+  shellIntegrationRef.current = shellIntegration;
   tRef.current = t;
 
   useEffect(() => {
@@ -104,6 +119,10 @@ const TerminalSession = ({
   useEffect(() => {
     onTitleChangeRef.current = onTitleChange;
   }, [onTitleChange]);
+
+  useEffect(() => {
+    onShellInfoChangeRef.current = onShellInfoChange;
+  }, [onShellInfoChange]);
 
   useEffect(() => {
     const currentApi = apiRef.current;
@@ -204,6 +223,26 @@ const TerminalSession = ({
     };
 
     const term = new Terminal(terminalOptions);
+    let shellInfo = createInitialShellInfo();
+    const emitShellInfo = (next: TerminalShellInfo) => {
+      if (disposed || next === shellInfo) {
+        return;
+      }
+      shellInfo = next;
+      onShellInfoChangeRef.current?.(next);
+    };
+    const osc633Disposable = term.parser.registerOscHandler(633, (data) => {
+      emitShellInfo(applyOsc633(shellInfo, data));
+      return true;
+    });
+    const osc133Disposable = term.parser.registerOscHandler(133, (data) => {
+      emitShellInfo(applyOsc133(shellInfo, data));
+      return true;
+    });
+    const osc7Disposable = term.parser.registerOscHandler(7, (data) => {
+      emitShellInfo(applyOsc7(shellInfo, data));
+      return true;
+    });
     const fitAddon = new FitAddon();
     const searchAddon = new SearchAddon();
     const webLinksAddon = new WebLinksAddon();
@@ -691,6 +730,11 @@ const TerminalSession = ({
       }
       if (requestID) {
         params.set("request_id", requestID);
+      } else {
+        params.set(
+          "shell_integration",
+          shellIntegrationRef.current ? "1" : "0",
+        );
       }
       params.set("client_id", clientId);
       const query = params.toString();
@@ -753,6 +797,9 @@ const TerminalSession = ({
                   clearStableConnectionTimer();
                   clearLatency();
                   showWaitingToast();
+                  return;
+                case "meta":
+                  emitShellInfo(applyAgentMeta(shellInfo, control.meta));
                   return;
                 case "terminate":
                   // 终态：不再重连。
@@ -923,6 +970,9 @@ const TerminalSession = ({
       host.removeEventListener("contextmenu", handleContextMenu);
       resizeObserver.disconnect();
       window.removeEventListener("resize", scheduleFit);
+      osc633Disposable.dispose();
+      osc133Disposable.dispose();
+      osc7Disposable.dispose();
       termTitleDisposable.dispose();
       termDataDisposable.dispose();
       if (firstBinaryTimeout !== null) {

@@ -105,6 +105,8 @@ const FileEditorDialog = lazy(preloadFileEditorDialog);
 
 interface FileManagerPanelProps {
   uuid: string | null;
+  open?: boolean;
+  initialCwd?: string;
   serverName?: string;
   serverOs?: string;
   terminalSettings?: TerminalSettings;
@@ -185,6 +187,8 @@ const toolbarButton =
 
 const FileManagerPanel = ({
   uuid,
+  open = true,
+  initialCwd,
   serverName,
   serverOs,
   terminalSettings,
@@ -223,6 +227,10 @@ const FileManagerPanel = ({
   const [editorLine, setEditorLine] = useState(1);
   const [refreshToken, setRefreshToken] = useState(0);
   const pathCacheRef = useRef<Map<string, string>>(new Map());
+  const openedUuidsRef = useRef<Set<string>>(new Set());
+  const loadedUuidRef = useRef<string | null>(null);
+  const initialCwdRef = useRef(initialCwd);
+  initialCwdRef.current = initialCwd;
   const [contextTarget, setContextTarget] = useState<RemoteFileInfo | null>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
   const [internalDrag, setInternalDrag] = useState<string[] | null>(null);
@@ -328,14 +336,17 @@ const FileManagerPanel = ({
   );
 
   const loadDirectory = useCallback(
-    async (path: string, options?: { recordHistory?: boolean }) => {
-      if (!uuid) return;
+    async (
+      path: string,
+      options?: { recordHistory?: boolean; silentError?: boolean },
+    ): Promise<"ok" | "error" | "stale"> => {
+      if (!uuid) return "stale";
       const version = ++requestVersionRef.current;
       setLoading(true);
       let items: RemoteFileInfo[] = [];
       try {
         items = await fileService.list(path);
-        if (requestVersionRef.current !== version) return;
+        if (requestVersionRef.current !== version) return "stale";
         const normalized = normalizeRemotePath(path);
         setFiles(sortRemoteFiles(items));
         setCurrentPath(normalized);
@@ -356,10 +367,15 @@ const FileManagerPanel = ({
         selectedPathsRef.current = new Set();
         setSelectedPath(null);
         setSearchResult(null);
+        return "ok";
       } catch (error) {
-        if (requestVersionRef.current === version) {
+        if (requestVersionRef.current !== version) {
+          return "stale";
+        }
+        if (!options?.silentError) {
           toast.error(error instanceof Error ? error.message : t("file_manager.load_failed", "Failed to load directory"));
         }
+        return "error";
       } finally {
         if (requestVersionRef.current === version) setLoading(false);
       }
@@ -408,13 +424,53 @@ const FileManagerPanel = ({
   }, [currentPath, t, uuid]);
 
   useEffect(() => {
+    if (!uuid) {
+      loadedUuidRef.current = null;
+      requestVersionRef.current += 1;
+      setBookmarks([]);
+      setPathEditing(false);
+      historyRef.current = [];
+      historyIndexRef.current = -1;
+      setHistoryNav({ back: false, forward: false });
+      setCurrentPath("");
+      setFiles([]);
+      selectedPathsRef.current = new Set();
+      setSelectedPath(null);
+      setSearchResult(null);
+      return;
+    }
+
+    // 侧边栏尚未为当前主机首次打开时暂不预加载 `/`（避免提前锁定 pathCacheRef）
+    if (!open) {
+      if (!openedUuidsRef.current.has(uuid)) {
+        loadedUuidRef.current = null;
+        requestVersionRef.current += 1;
+        setBookmarks(loadBookmarks(uuid));
+        setPathEditing(false);
+        historyRef.current = [];
+        historyIndexRef.current = -1;
+        setHistoryNav({ back: false, forward: false });
+        setCurrentPath("");
+        setFiles([]);
+        selectedPathsRef.current = new Set();
+        setSelectedPath(null);
+        setSearchResult(null);
+      }
+      return;
+    }
+
+    if (loadedUuidRef.current === uuid) {
+      return;
+    }
+    loadedUuidRef.current = uuid;
+
     requestVersionRef.current += 1;
     setBookmarks(loadBookmarks(uuid));
     setPathEditing(false);
     historyRef.current = [];
     historyIndexRef.current = -1;
     setHistoryNav({ back: false, forward: false });
-    const cachedPath = uuid ? pathCacheRef.current.get(uuid) : null;
+    const cachedPath = pathCacheRef.current.get(uuid);
     if (cachedPath) {
       setCurrentPath(cachedPath);
       setFiles([]);
@@ -424,13 +480,28 @@ const FileManagerPanel = ({
       void loadDirectory(cachedPath);
       return;
     }
+
+    openedUuidsRef.current.add(uuid);
+    const candidateCwd = initialCwdRef.current?.trim() ?? "";
+    const hasValidCwd =
+      candidateCwd.startsWith("/") || /^[A-Za-z]:[\\/]/.test(candidateCwd);
     setCurrentPath("");
     setFiles([]);
     selectedPathsRef.current = new Set();
     setSelectedPath(null);
     setSearchResult(null);
+
+    if (hasValidCwd) {
+      const normalizedCwd = normalizeRemotePath(candidateCwd);
+      void loadDirectory(normalizedCwd, { silentError: true }).then((status) => {
+        if (status === "error") {
+          void loadDirectory("/");
+        }
+      });
+      return;
+    }
     void loadDirectory("/");
-  }, [loadDirectory, uuid]);
+  }, [loadDirectory, open, uuid]);
 
   const refreshCurrentDirectory = useCallback(async () => {
     const targetPath = normalizeRemotePath(currentPath || "/");

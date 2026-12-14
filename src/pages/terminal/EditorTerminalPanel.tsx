@@ -12,6 +12,7 @@ import { useNodeList } from "@/contexts/NodeListContext";
 import { MOTION_SPRING } from "@/lib/motion";
 import type { TerminalSessionApi } from "./TerminalSession";
 import { TerminalPaneStage } from "./TerminalWorkspace";
+import type { TerminalShellInfo } from "./shellIntegration";
 import {
   appendTabToLeaf,
   collectLeaves,
@@ -150,6 +151,9 @@ const EditorTerminalPanel = ({
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [tabLatencies, setTabLatencies] = useState<Record<string, number>>({});
+  const [tabShellInfo, setTabShellInfo] = useState<
+    Record<string, TerminalShellInfo>
+  >({});
 
   // Search state
   const [searchOpen, setSearchOpen] = useState(false);
@@ -393,6 +397,13 @@ const EditorTerminalPanel = ({
     [updateTabs],
   );
 
+  const handleShellInfoChange = useCallback(
+    (id: string, info: TerminalShellInfo) => {
+      setTabShellInfo((current) => ({ ...current, [id]: info }));
+    },
+    [],
+  );
+
   useEffect(() => {
     const api = activeTabId
       ? (sessionApisRef.current.get(activeTabId) ?? null)
@@ -510,7 +521,7 @@ const EditorTerminalPanel = ({
       autoTitledIdsRef.current.delete(id);
       updateTabs(
         tabsRef.current.map((tab) =>
-          tab.id === id ? { ...tab, title: value } : tab,
+          tab.id === id ? { ...tab, title: value, customTitle: true } : tab,
         ),
       );
     }
@@ -688,6 +699,17 @@ const EditorTerminalPanel = ({
           }
         }
         return changed ? nextLatencies : current;
+      });
+      setTabShellInfo((current) => {
+        let changed = false;
+        const nextShellInfo = { ...current };
+        for (const id of remove) {
+          if (id in nextShellInfo) {
+            delete nextShellInfo[id];
+            changed = true;
+          }
+        }
+        return changed ? nextShellInfo : current;
       });
       setEditingTabId((id) => (id && remove.has(id) ? null : id));
       fitAllSessions();
@@ -960,6 +982,7 @@ const EditorTerminalPanel = ({
             editingTabId={editingTabId}
             renameDraft={renameDraft}
             tabLatencies={tabLatencies}
+            tabShellInfo={tabShellInfo}
             sessionsReady={twoFaResolved}
             twoFaEnabled={twoFaEnabled}
             disconnectMessage={t("terminal.disconnect", "Connection lost")}
@@ -978,6 +1001,7 @@ const EditorTerminalPanel = ({
             onApiChange={handleApiChange}
             onLatencyChange={handleLatencyChange}
             onTitleChange={handleTitleChange}
+            onShellInfoChange={handleShellInfoChange}
             onFocusPane={focusPane}
             onActivateTab={activateTabInPane}
             onCreateSingleServerTab={createNewTab}

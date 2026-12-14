@@ -36,8 +36,8 @@ import {
   type TerminalPaneNode,
 } from "./splitTree";
 import type { TerminalSettings } from "./terminalDefaults";
+import { formatSmartTabTitle, type TerminalShellInfo } from "./shellIntegration";
 import {
-  formatTabTitle,
   type CloseMode,
   type TerminalClient,
   type TerminalTab,
@@ -56,6 +56,7 @@ export interface TerminalPaneStageProps {
   workbenchMenuPaneId?: string | null;
   resourceMonitorServers?: string[];
   tabLatencies: Record<string, number>;
+  tabShellInfo?: Record<string, TerminalShellInfo>;
   sessionsReady: boolean;
   twoFaEnabled: boolean;
   disconnectMessage: string;
@@ -74,6 +75,7 @@ export interface TerminalPaneStageProps {
   onApiChange: (id: string, api: TerminalSessionApi | null) => void;
   onLatencyChange: (id: string, latencyMs: number | null) => void;
   onTitleChange: (id: string, title: string) => void;
+  onShellInfoChange?: (id: string, info: TerminalShellInfo) => void;
   onFocusPane: (paneId: string) => void;
   onActivateTab: (paneId: string, tabId: string) => void;
   onServerMenuOpenChange?: (paneId: string, open: boolean) => void;
@@ -238,6 +240,7 @@ export const TerminalPaneStage = ({
   workbenchMenuPaneId,
   resourceMonitorServers,
   tabLatencies,
+  tabShellInfo = {},
   sessionsReady,
   twoFaEnabled,
   disconnectMessage,
@@ -256,6 +259,7 @@ export const TerminalPaneStage = ({
   onApiChange,
   onLatencyChange,
   onTitleChange,
+  onShellInfoChange,
   onFocusPane,
   onActivateTab,
   onServerMenuOpenChange,
@@ -458,7 +462,12 @@ export const TerminalPaneStage = ({
             className="h-3.5 w-3.5 shrink-0 object-contain"
           />
           <span className="truncate">
-            {formatTabTitle(draggingTab, draggingClient?.name)}
+            {formatSmartTabTitle({
+              tab: draggingTab,
+              serverName: draggingClient?.name,
+              shellInfo: tabShellInfo[draggingTab.id],
+              singleServerMode,
+            })}
           </span>
         </div>
       ) : null}
@@ -494,6 +503,7 @@ export const TerminalPaneStage = ({
           workbenchMenuPaneId={workbenchMenuPaneId}
           resourceMonitorServers={resourceMonitorServers}
           tabLatencies={tabLatencies}
+          tabShellInfo={tabShellInfo}
           sessionsReady={sessionsReady}
           draggingTabId={draggingTabId}
           dragSourcePaneId={dragSourcePaneId}
@@ -567,10 +577,12 @@ export const TerminalPaneStage = ({
                 hasBackground={hasBackground}
                 padding={padding}
                 twoFaEnabled={twoFaEnabled}
+                shellIntegration={terminalSettings.shellIntegration}
                 disconnectMessage={disconnectMessage}
                 onApiChange={(api) => onApiChange(tab.id, api)}
                 onLatencyChange={(latency) => onLatencyChange(tab.id, latency)}
                 onTitleChange={(title) => onTitleChange(tab.id, title)}
+                onShellInfoChange={(info) => onShellInfoChange?.(tab.id, info)}
               />
             </PersistentSessionPortal>
           );
@@ -604,6 +616,9 @@ const TerminalWorkspace = ({
   );
   const activeServerName =
     activeClient?.name || activeTab?.title || activeTab?.uuid || "";
+  const activeShellInfo = activeTabId
+    ? stageProps.tabShellInfo?.[activeTabId]
+    : undefined;
   const backgroundUrl = terminalSettings.backgroundUrl.trim();
   const hasBackground = Boolean(backgroundUrl);
 
@@ -668,6 +683,8 @@ const TerminalWorkspace = ({
         <div className="min-h-0 flex-1 overflow-hidden">
           <FileManagerPanel
             uuid={activeTab?.uuid ?? null}
+            open={isSidebarOpen}
+            initialCwd={activeShellInfo?.cwd}
             serverName={activeServerName}
             serverOs={activeClient?.os}
             terminalSettings={terminalSettings}

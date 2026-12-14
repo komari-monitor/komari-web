@@ -9,6 +9,7 @@ import { MOTION_SPRING } from "@/lib/motion";
 import TerminalTabBar from "./TerminalTabBar";
 import { preloadFileEditorDialog } from "./preloadWorkbench";
 import { TerminalSearchBar } from "./TerminalSearchBar";
+import type { TerminalShellInfo } from "./shellIntegration";
 import type {
   DropZone,
   SplitDirection,
@@ -41,6 +42,7 @@ export interface TerminalPaneTreeProps {
   workbenchMenuPaneId?: string | null;
   resourceMonitorServers?: string[];
   tabLatencies: Record<string, number>;
+  tabShellInfo?: Record<string, TerminalShellInfo>;
   sessionsReady: boolean;
   draggingTabId: string | null;
   dragSourcePaneId: string | null;
@@ -149,6 +151,7 @@ const LeafPaneView = ({
     workbenchMenuPaneId = null,
     resourceMonitorServers = [],
     tabLatencies,
+    tabShellInfo = {},
     sessionsReady,
     draggingTabId,
     dragSourcePaneId,
@@ -312,6 +315,7 @@ const LeafPaneView = ({
       onOpenEditor={onOpenEditor}
       resourceMonitorServers={resourceMonitorServers}
       tabLatencies={tabLatencies}
+      tabShellInfo={tabShellInfo}
       onToggleResourceWindow={onToggleResourceWindow}
       onColor={onColor}
       onClose={(tabId, mode) => onClose(tabId, mode, leaf.id)}

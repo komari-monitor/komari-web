@@ -43,6 +43,7 @@ const TerminalPage = () => {
     searchUseRegex,
     resourceMonitorServers,
     tabLatencies,
+    tabShellInfo,
     terminalSettings,
     settingsOpen,
     setSettingsOpen,
@@ -68,6 +69,7 @@ const TerminalPage = () => {
     handleApiChange,
     handleLatencyChange,
     handleTitleChange,
+    handleShellInfoChange,
     startDragging,
     openClient,
     startRename,
@@ -125,6 +127,7 @@ const TerminalPage = () => {
             workbenchMenuPaneId={workbenchMenuPaneId}
             resourceMonitorServers={resourceMonitorServers}
             tabLatencies={tabLatencies}
+            tabShellInfo={tabShellInfo}
             sessionsReady={sessionsReady}
             twoFaEnabled={twoFaEnabled}
             disconnectMessage={t("terminal.disconnect")}
@@ -143,6 +146,7 @@ const TerminalPage = () => {
             onApiChange={handleApiChange}
             onLatencyChange={handleLatencyChange}
             onTitleChange={handleTitleChange}
+            onShellInfoChange={handleShellInfoChange}
             onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
             onStartDragging={startDragging}
             onFocusPane={focusPane}

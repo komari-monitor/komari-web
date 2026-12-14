@@ -1999,6 +1999,23 @@
     "duplicate_tab": "複製分頁",
     "export_text": "匯出文字",
     "find": "尋找",
+    "hover": {
+      "cmdline": "命令列",
+      "command_status": "命令狀態",
+      "copy_cwd": "點擊複製目前工作目錄",
+      "cwd": "目前工作目錄",
+      "exit_code": "退出碼 {{code}}",
+      "hide_details": "隱藏詳細資訊",
+      "pid": "程序 ID (PID)",
+      "prompt_input": "Prompt input",
+      "quality_basic": "基礎",
+      "quality_none": "未啟用",
+      "quality_rich": "豐富",
+      "running": "執行中",
+      "seen_sequences": "Seen sequences",
+      "shell_integration": "Shell 整合",
+      "show_details": "顯示詳細資訊"
+    },
     "no_active_connection": "沒有活動連線",
     "otp_invalid": "2FA 驗證碼無效或已過期",
     "reconnecting": "連線中斷，正在重新連線...",
@@ -2055,6 +2072,8 @@
       "increase_scale": "放大背景",
       "refresh_hint": "設定即時生效；對於終端機已輸出的歷史內容或部分字型渲染效果，可能需要重新整理頁面生效。",
       "reset": "恢復預設",
+      "shell_integration": "Shell 整合",
+      "shell_integration_desc": "注入輕量腳本採集目前目錄、命令狀態與退出碼（僅對新開啟的分頁生效）",
       "title": "終端機設定"
     },
     "split": {

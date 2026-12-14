@@ -48,6 +48,7 @@ import { useKmReducedMotion } from "@/components/motion/MotionProvider";
 import TabButton from "./TabButton";
 import TabMenu from "./TabMenu";
 import { preloadFileEditorDialog } from "./preloadWorkbench";
+import type { TerminalShellInfo } from "./shellIntegration";
 import type { SplitZone } from "./splitTree";
 import {
   ACTIONS_RESERVED_WIDTH,
@@ -98,6 +99,7 @@ export interface TerminalTabBarProps {
   onOpenEditor?: (id: string) => void;
   resourceMonitorServers?: string[];
   tabLatencies: Record<string, number>;
+  tabShellInfo?: Record<string, TerminalShellInfo>;
   onToggleResourceWindow?: (uuid: string) => void;
   onColor: (id: string, color: string | null) => void;
   onClose: (id: string, mode: CloseMode) => void;
@@ -117,6 +119,8 @@ interface SortableTabItemProps {
   tab: TerminalTab;
   client: TerminalClient | undefined;
   latencyMs?: number;
+  shellInfo?: TerminalShellInfo;
+  singleServerMode?: boolean;
   index: number;
   total: number;
   tabWidth: number;
@@ -158,6 +162,8 @@ const SortableTabItem = ({
   tab,
   client,
   latencyMs,
+  shellInfo,
+  singleServerMode = false,
   index,
   total,
   tabWidth,
@@ -297,6 +303,8 @@ const SortableTabItem = ({
         tab={tab}
         client={client}
         latencyMs={latencyMs}
+        shellInfo={shellInfo}
+        singleServerMode={singleServerMode}
         index={index}
         active={isActive}
         isFocusedPane={isFocusedPane}
@@ -339,6 +347,7 @@ const TerminalTabBar = ({
   onWorkbenchMenuOpenChange,
   resourceMonitorServers = [],
   tabLatencies,
+  tabShellInfo = {},
   onToggleResourceWindow,
   onActivate,
   onCreateSingleServerTab,
@@ -626,6 +635,8 @@ const TerminalTabBar = ({
                     tab={tab}
                     client={client}
                     latencyMs={tabLatencies[tab.id]}
+                    shellInfo={tabShellInfo[tab.id]}
+                    singleServerMode={singleServerMode}
                     index={index}
                     total={tabs.length}
                     tabWidth={tabWidth}
@@ -741,6 +752,8 @@ const TerminalTabBar = ({
                     tab={tab}
                     client={client}
                     latencyMs={tabLatencies[tab.id]}
+                    shellInfo={tabShellInfo[tab.id]}
+                    singleServerMode={singleServerMode}
                     index={index}
                     total={tabs.length}
                     tabWidth={tabWidth}

@@ -1999,6 +1999,23 @@
     "duplicate_tab": "复制标签页",
     "export_text": "导出文本",
     "find": "查找",
+    "hover": {
+      "cmdline": "命令行",
+      "command_status": "命令状态",
+      "copy_cwd": "点击复制当前工作目录",
+      "cwd": "当前工作目录",
+      "exit_code": "退出码 {{code}}",
+      "hide_details": "隐藏详细信息",
+      "pid": "进程 ID (PID)",
+      "prompt_input": "Prompt input",
+      "quality_basic": "基础",
+      "quality_none": "未启用",
+      "quality_rich": "丰富",
+      "running": "运行中",
+      "seen_sequences": "Seen sequences",
+      "shell_integration": "Shell 集成",
+      "show_details": "显示详细信息"
+    },
     "no_active_connection": "没有活动连接",
     "otp_invalid": "2FA 验证码无效或已过期",
     "reconnecting": "连接已断开，正在重新连接...",
@@ -2055,6 +2072,8 @@
       "increase_scale": "放大背景",
       "refresh_hint": "设置即时生效；对于终端已输出的历史内容或部分字体渲染效果，可能需要刷新页面生效。",
       "reset": "恢复默认",
+      "shell_integration": "Shell 集成",
+      "shell_integration_desc": "注入轻量脚本采集当前目录、命令状态与退出码（对新打开的标签生效）",
       "title": "终端设置"
     },
     "split": {

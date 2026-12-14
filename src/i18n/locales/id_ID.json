@@ -1999,6 +1999,23 @@
     "duplicate_tab": "Duplikat Tab",
     "export_text": "Ekspor Teks",
     "find": "Cari",
+    "hover": {
+      "cmdline": "Baris perintah",
+      "command_status": "Status perintah",
+      "copy_cwd": "Klik untuk menyalin direktori kerja saat ini",
+      "cwd": "Direktori kerja saat ini",
+      "exit_code": "Kode keluar {{code}}",
+      "hide_details": "Sembunyikan detail",
+      "pid": "ID Proses (PID)",
+      "prompt_input": "Prompt input",
+      "quality_basic": "Dasar",
+      "quality_none": "Nonaktif",
+      "quality_rich": "Lengkap",
+      "running": "Berjalan",
+      "seen_sequences": "Seen sequences",
+      "shell_integration": "Integrasi Shell",
+      "show_details": "Tampilkan detail"
+    },
     "no_active_connection": "Tidak ada koneksi aktif",
     "otp_invalid": "Kode 2FA tidak valid atau kedaluwarsa",
     "reconnecting": "Koneksi terputus. Menyambung ulang...",
@@ -2055,6 +2072,8 @@
       "increase_scale": "Perbesar latar",
       "refresh_hint": "Pengaturan berlaku seketika; output terminal yang sudah ada atau efek perenderan font tertentu mungkin memerlukan muat ulang halaman.",
       "reset": "Atur Ulang ke Default",
+      "shell_integration": "Integrasi Shell",
+      "shell_integration_desc": "Sisipkan hook shell ringan untuk melaporkan direktori kerja, status perintah, dan kode keluar (berlaku untuk tab baru)",
       "title": "Pengaturan Terminal"
     },
     "split": {

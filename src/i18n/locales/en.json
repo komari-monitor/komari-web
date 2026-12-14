@@ -1999,6 +1999,23 @@
     "duplicate_tab": "Duplicate tab",
     "export_text": "Export text",
     "find": "Find",
+    "hover": {
+      "cmdline": "Command line",
+      "command_status": "Command status",
+      "copy_cwd": "Click to copy current working directory",
+      "cwd": "Current working directory",
+      "exit_code": "Exit code {{code}}",
+      "hide_details": "Hide details",
+      "pid": "Process ID (PID)",
+      "prompt_input": "Prompt input",
+      "quality_basic": "Basic",
+      "quality_none": "Disabled",
+      "quality_rich": "Rich",
+      "running": "Running",
+      "seen_sequences": "Seen sequences",
+      "shell_integration": "Shell integration",
+      "show_details": "Show details"
+    },
     "no_active_connection": "No active connection",
     "otp_invalid": "Invalid or expired 2FA code",
     "reconnecting": "Connection lost. Reconnecting...",
@@ -2055,6 +2072,8 @@
       "increase_scale": "Increase scale",
       "refresh_hint": "Settings take effect immediately; existing terminal output or certain font rendering effects may require refreshing the page to take effect.",
       "reset": "Reset to Default",
+      "shell_integration": "Shell Integration",
+      "shell_integration_desc": "Inject lightweight shell hooks to report CWD, command status, and exit code (applies to newly opened tabs)",
       "title": "Terminal Settings"
     },
     "split": {

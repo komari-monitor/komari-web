@@ -245,6 +245,7 @@ const TerminalSettingsDialog = ({
     settings.fontFamily === DEFAULT_TERMINAL_SETTINGS.fontFamily &&
     settings.fontSize === DEFAULT_TERMINAL_SETTINGS.fontSize &&
     settings.convertEol === DEFAULT_TERMINAL_SETTINGS.convertEol &&
+    settings.shellIntegration === DEFAULT_TERMINAL_SETTINGS.shellIntegration &&
     settings.backgroundUrl === DEFAULT_TERMINAL_SETTINGS.backgroundUrl &&
     settings.backgroundOffsetX === DEFAULT_TERMINAL_SETTINGS.backgroundOffsetX &&
     settings.backgroundOffsetY === DEFAULT_TERMINAL_SETTINGS.backgroundOffsetY &&
@@ -384,6 +385,41 @@ const TerminalSettingsDialog = ({
                   "增大字号",
                 )}
               />
+
+              {/* Shell Integration */}
+              <div className="flex items-center justify-between gap-3 rounded-[6px] border border-[#333333] bg-[#1e1e1e] px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium text-[#e0e0e0]">
+                    {t("terminal.settings.shell_integration", "Shell 集成")}
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-4 text-neutral-400">
+                    {t(
+                      "terminal.settings.shell_integration_desc",
+                      "注入轻量脚本采集当前目录、命令状态与退出码（对新打开的标签生效）",
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.shellIntegration}
+                  onClick={() =>
+                    onChange({
+                      ...settings,
+                      shellIntegration: !settings.shellIntegration,
+                    })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-sky-500/60 focus-visible:outline-none ${
+                    settings.shellIntegration ? "bg-[#007acc]" : "bg-[#3c3c3c]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform duration-150 ${
+                      settings.shellIntegration ? "translate-x-4" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+              </div>
 
               {/* Convert EOL */}
               <div className="flex items-center justify-between gap-3 rounded-[6px] border border-[#333333] bg-[#1e1e1e] px-3 py-2.5">

@@ -1,11 +1,14 @@
 import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
-import { Tooltip } from "@radix-ui/themes";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getOSImage } from "@/utils/osImageHelper";
+import TerminalTabTooltip from "./TerminalTabTooltip";
 import {
-  formatTabTitle,
+  formatSmartTabTitle,
+  type TerminalShellInfo,
+} from "./shellIntegration";
+import {
   type TerminalClient,
   type TerminalTab,
 } from "./terminalTypes";
@@ -14,6 +17,8 @@ interface TabButtonProps {
   tab: TerminalTab;
   client: TerminalClient | undefined;
   latencyMs?: number;
+  shellInfo?: TerminalShellInfo;
+  singleServerMode?: boolean;
   index: number;
   active: boolean;
   isFocusedPane?: boolean;
@@ -35,6 +40,8 @@ const TabButton = ({
   tab,
   client,
   latencyMs,
+  shellInfo,
+  singleServerMode = false,
   index,
   active,
   isFocusedPane = true,
@@ -96,8 +103,13 @@ const TabButton = ({
   };
   const shortcutNum =
     showShortcutHint && index < 10 ? (index === 9 ? 0 : index + 1) : null;
-  const displayTitle = formatTabTitle(tab, client?.name);
-  const serverName = displayTitle || client?.name || tab.title;
+  const displayTitle = formatSmartTabTitle({
+    tab,
+    serverName: client?.name,
+    shellInfo,
+    singleServerMode,
+  });
+  const serverName = client?.name || tab.title;
   const latencyToneClass =
     latencyMs === undefined
       ? ""
@@ -107,24 +119,16 @@ const TabButton = ({
       ? "text-amber-400"
       : "text-rose-400";
 
-  const tooltipContent = (
-    <span className="flex flex-col items-center justify-center gap-0.5 rounded-[5px] border border-neutral-700 bg-[#202020] px-2 py-1 text-center leading-tight">
-      <span className="font-medium text-white">{serverName}</span>
-      {shortcutNum !== null && (
-        <span className="text-[10px] italic text-neutral-300">
-          Ctrl+Alt+{shortcutNum}
-        </span>
-      )}
-    </span>
-  );
-
   return (
-    <Tooltip
-      open={editing ? false : undefined}
-      content={tooltipContent}
-      side={isVertical ? "left" : undefined}
-      delayDuration={300}
-      className="!bg-[#202020] !text-white"
+    <TerminalTabTooltip
+      disabled={editing}
+      side={isVertical ? "left" : "bottom"}
+      displayTitle={displayTitle || serverName}
+      serverName={serverName}
+      serverOs={client?.os}
+      shortcutNum={shortcutNum}
+      latencyMs={latencyMs}
+      shellInfo={shellInfo}
     >
       {/*
         标签本身不加缩放/位移类反馈：tab 是贴着窗口顶边的整块区域，
@@ -270,7 +274,7 @@ const TabButton = ({
           <X size={11} strokeWidth={2.2} />
         </button>
       </div>
-    </Tooltip>
+    </TerminalTabTooltip>
   );
 };
 
