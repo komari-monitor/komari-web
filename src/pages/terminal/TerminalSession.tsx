@@ -431,6 +431,10 @@ const TerminalSession = ({
       }
       try {
         await navigator.clipboard.writeText(selectedText);
+        if (!disposed) {
+          term.clearSelection();
+          term.focus();
+        }
       } catch {
         if (disposed) return;
         // HTTP pages and denied clipboard permissions need the browser's
@@ -442,8 +446,10 @@ const TerminalSession = ({
         textarea.style.opacity = "0";
         document.body.appendChild(textarea);
         textarea.select();
+        let copied = false;
         try {
-          if (!document.execCommand("copy") && !disposed) {
+          copied = document.execCommand("copy");
+          if (!copied && !disposed) {
             toast.error(
               tRef.current(
                 "terminal.copy_failed",
@@ -462,7 +468,12 @@ const TerminalSession = ({
           }
         } finally {
           textarea.remove();
-          if (!disposed) term.focus();
+          if (!disposed) {
+            if (copied) {
+              term.clearSelection();
+            }
+            term.focus();
+          }
         }
       }
     };
