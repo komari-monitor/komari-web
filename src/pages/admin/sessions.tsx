@@ -168,7 +168,7 @@ export default function Sessions() {
               const isCurrent = s.session === sessions?.current;
               return (
                 <motion.tr
-                  key={s.uuid}
+                  key={s.session}
                   // 只补间位置（行内有文字，尺寸补间会拉伸文字；高度变化直接生效）
                   layout="position"
                   initial={CONTENT_MOTION.item.initial}

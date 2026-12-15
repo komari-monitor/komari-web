@@ -314,11 +314,11 @@ export default function ApiKeysPage() {
       <Card size="2">
         <Flex direction="column" gap="3">
           <Flex align="center" justify="between" wrap="wrap" gap="3">
-            <Flex align="center" gap="2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-2)] bg-[var(--accent-3)] text-[var(--accent-11)]">
+            <Flex align="center" gap="3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-2)] bg-[var(--accent-3)] text-[var(--accent-11)]">
                 <Bot size={16} />
               </div>
-              <Flex direction="column" gap="0.5">
+              <Flex direction="column" gap="1">
                 <Flex align="center" gap="2">
                   <Text size="3" weight="bold">
                     {t("apiKeys.mcp.title")}

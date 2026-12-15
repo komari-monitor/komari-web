@@ -40,6 +40,7 @@ export default function RestrictedLoginDialog({
     twoFactor,
     setTwoFactor,
     requireTwoFactor,
+    oauthPending,
     useRecoveryCode,
     setRecoveryMode,
     goBackToCredentials,
@@ -47,13 +48,22 @@ export default function RestrictedLoginDialog({
     errorSeq,
     busy,
     login,
-  } = useLogin({ onSuccess: onAuthenticated, requestFailedKey });
+  } = useLogin({
+    onSuccess: onAuthenticated,
+    requestFailedKey,
+    checkPendingOAuth2FA: auth !== null && !auth.logged_in,
+  });
 
-  const canSubmit =
-    username.trim() !== "" &&
-    password !== "" &&
-    (!requireTwoFactor ||
-      (useRecoveryCode ? twoFactor.trim() !== "" : twoFactor.replace(/\D/g, "").length === 6));
+  const twoFactorReady = useRecoveryCode
+    ? twoFactor.trim() !== ""
+    : twoFactor.replace(/\D/g, "").length === 6;
+  const canSubmit = oauthPending
+    ? twoFactorReady
+    : username.trim() !== "" &&
+      password !== "" &&
+      (!requireTwoFactor || twoFactorReady);
+  const activeIdentityLabel = oauthPending?.username || username.trim();
+  const showForm = Boolean(auth?.password_login_enabled || oauthPending);
 
   return (
     <Dialog.Root open={auth !== null && !auth.logged_in}>
@@ -72,7 +82,7 @@ export default function RestrictedLoginDialog({
 
         <AutoHeight className="mt-5">
           <Flex direction="column" gap="2">
-            {auth?.password_login_enabled && (
+            {showForm && (
               <form
                 className="km-restricted-login-form flex flex-col gap-km-section"
                 onSubmit={(event) => {
@@ -100,10 +110,12 @@ export default function RestrictedLoginDialog({
                             <ArrowLeft size={14} />
                             {t("login.back_to_credentials")}
                           </Button>
-                          <Badge color="gray" variant="soft" size="1">
-                            <ShieldCheck size={12} />
-                            {username.trim()}
-                          </Badge>
+                          {activeIdentityLabel ? (
+                            <Badge color="gray" variant="soft" size="1">
+                              <ShieldCheck size={12} />
+                              {activeIdentityLabel}
+                            </Badge>
+                          ) : null}
                         </Flex>
 
                         <SegmentedControl.Root

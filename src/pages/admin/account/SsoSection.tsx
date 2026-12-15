@@ -1,10 +1,13 @@
+import React from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, Dialog, Flex } from "@radix-ui/themes";
 import { Github, Globe, User } from "lucide-react";
 import { useAccount } from "./accountData";
+import { StepUpVerifyDialog } from "@/components/auth/TwoFactorStepUp";
+import { clearStepUpExpiry, useStepUpState } from "@/components/auth/stepUpStore";
 import { TogglePop } from "@/components/motion";
-import { ApiError, api } from "@/lib/http";
+import { ApiError, api, errorMessage, serverMessage } from "@/lib/http";
 import { getSSODisplayName, getSSOInfo } from "./sso";
 
 function getSSOIcon(platform: string) {
@@ -22,42 +25,105 @@ function getSSOIcon(platform: string) {
 export default function SsoSection() {
   const { t } = useTranslation();
   const { account, refresh } = useAccount();
+  const twoFaEnabled = Boolean(account?.["2fa_enabled"]);
+  const stepUp = useStepUpState();
+  const [unbindDialogOpen, setUnbindDialogOpen] = React.useState(false);
+  const [verifyDialogOpen, setVerifyDialogOpen] = React.useState(false);
+  const [pendingAction, setPendingAction] = React.useState<"bind" | "unbind" | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  const executeBind = React.useCallback(async () => {
+    setBusy(true);
+    try {
+      const data = await api.postData<{ auth_url?: string }>("/api/admin/oauth2/bind");
+      if (!data?.auth_url) {
+        toast.error(t("account_settings.sso_auth_failed"));
+        return;
+      }
+      window.location.href = data.auth_url;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const msg = serverMessage(error) ?? "";
+        if (twoFaEnabled && msg.toLowerCase().includes("2fa code is required")) {
+          clearStepUpExpiry();
+          setPendingAction("bind");
+          setVerifyDialogOpen(true);
+          return;
+        }
+        toast.error(msg || t("account_settings.sso_auth_failed"));
+        return;
+      }
+      console.error("处理SSO绑定失败:", error);
+      toast.error(errorMessage(error, t("account_settings.sso_auth_failed")));
+    } finally {
+      setBusy(false);
+    }
+  }, [t, twoFaEnabled]);
+
+  const executeUnbind = React.useCallback(async () => {
+    const ssoInfo = getSSOInfo(account?.sso_id);
+    if (!ssoInfo?.isBound) return;
+    setBusy(true);
+    try {
+      await api.post("/api/admin/oauth2/unbind");
+      setUnbindDialogOpen(false);
+      toast.success(
+        t("account_settings.unbind_sso_success", {
+          provider: getSSODisplayName(ssoInfo.platform),
+        }),
+      );
+      refresh();
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const msg = serverMessage(error) ?? "";
+        if (twoFaEnabled && msg.toLowerCase().includes("2fa code is required")) {
+          clearStepUpExpiry();
+          setUnbindDialogOpen(false);
+          setPendingAction("unbind");
+          setVerifyDialogOpen(true);
+          return;
+        }
+        toast.error(
+          t("account_settings.unbind_sso_failed", {
+            provider: getSSODisplayName(ssoInfo.platform),
+            error: msg || t("common.unknownError"),
+          }),
+        );
+        return;
+      }
+      console.error("处理SSO解绑失败:", error);
+      toast.error(t("account_settings.sso_auth_failed"));
+    } finally {
+      setBusy(false);
+    }
+  }, [account?.sso_id, refresh, t, twoFaEnabled]);
 
   const handleSSOAuth = async () => {
-    try {
-      const ssoInfo = getSSOInfo(account?.sso_id);
-      if (ssoInfo?.isBound) {
-        // 解绑SSO
-        // 只看 HTTP 状态，不检查响应体的 status 字段
-        const failure = await api
-          .post("/api/admin/oauth2/unbind", undefined, { expectSuccess: false })
-          .then(() => null)
-          .catch((error) => {
-            // 错误响应体不是 JSON（null）时与原来 response.json() 抛错一样走外层 catch
-            if (error instanceof ApiError && error.body !== null) {
-              return error.body as { message?: string };
-            }
-            throw error;
-          });
-
-        if (failure === null) {
-          toast.success(t("account_settings.unbind_sso_success", { provider: getSSODisplayName(ssoInfo.platform) }));
-          refresh(); // 刷新用户信息
-        } else {
-          const error = failure;
-          toast.error(t("account_settings.unbind_sso_failed", { 
-            provider: getSSODisplayName(ssoInfo.platform),
-            error: error.message || t("common.unknownError")
-          }));
-        }
-      } else {
-        window.location.href = "/api/admin/oauth2/bind";
-      }
-    } catch (error) {
-      console.error("处理SSO认证失败:", error);
-      toast.error(t("account_settings.sso_auth_failed"));
+    const ssoInfo = getSSOInfo(account?.sso_id);
+    const action: "bind" | "unbind" = ssoInfo?.isBound ? "unbind" : "bind";
+    if (twoFaEnabled && !stepUp.isVerified) {
+      setUnbindDialogOpen(false);
+      setPendingAction(action);
+      setVerifyDialogOpen(true);
+      return;
+    }
+    if (action === "unbind") {
+      await executeUnbind();
+    } else {
+      await executeBind();
     }
   };
+
+  const handleStepUpVerified = React.useCallback(async () => {
+    const action = pendingAction;
+    setPendingAction(null);
+    if (action === "unbind") {
+      await executeUnbind();
+    } else if (action === "bind") {
+      await executeBind();
+    }
+  }, [executeBind, executeUnbind, pendingAction]);
+
   return (
     <Flex direction="column" className="gap-2">
       <label className="font-bold text-xl">
@@ -71,7 +137,7 @@ export default function SsoSection() {
           const platform = ssoInfo?.platform || '';
           const displayName = getSSODisplayName(platform);
           const icon = getSSOIcon(platform);
-          
+
           return (
             <>
               <label className="text-lg font-semibold flex items-center gap-2">
@@ -105,9 +171,9 @@ export default function SsoSection() {
               </div>
               <div>
                 {ssoInfo?.isBound ? (
-                  <Dialog.Root>
+                  <Dialog.Root open={unbindDialogOpen} onOpenChange={setUnbindDialogOpen}>
                     <Dialog.Trigger>
-                      <Button>{t("account_settings.unbind_sso", { provider: displayName })}</Button>
+                      <Button disabled={busy}>{t("account_settings.unbind_sso", { provider: displayName })}</Button>
                     </Dialog.Trigger>
                     <Dialog.Content>
                       <Dialog.Title>
@@ -118,18 +184,18 @@ export default function SsoSection() {
                       </Dialog.Description>
                       <Flex gap="2" justify="end" mt="5">
                         <Dialog.Close>
-                          <Button variant="soft">
+                          <Button variant="soft" disabled={busy}>
                             {t("common.cancel")}
                           </Button>
                         </Dialog.Close>
-                        <Button color="red" onClick={handleSSOAuth}>
+                        <Button color="red" disabled={busy} onClick={() => void handleSSOAuth()}>
                           {t("account_settings.confirm_unbind")}
                         </Button>
                       </Flex>
                     </Dialog.Content>
                   </Dialog.Root>
                 ) : (
-                  <Button onClick={handleSSOAuth}>
+                  <Button disabled={busy} onClick={() => void handleSSOAuth()}>
                     <User className="size-4" />
                     {t("account_settings.bind_sso")}
                   </Button>
@@ -139,6 +205,17 @@ export default function SsoSection() {
           );
         })()}
       </div>
+
+      <StepUpVerifyDialog
+        open={verifyDialogOpen}
+        onOpenChange={(open) => {
+          setVerifyDialogOpen(open);
+          if (!open) {
+            setPendingAction(null);
+          }
+        }}
+        onVerified={handleStepUpVerified}
+      />
     </Flex>
   );
 }

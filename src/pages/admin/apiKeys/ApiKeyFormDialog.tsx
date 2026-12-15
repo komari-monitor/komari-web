@@ -30,11 +30,9 @@ import { CONTROL_MOTION } from "@/lib/motion";
 import { SPACE } from "@/lib/spacing";
 import {
   DANGEROUS_SCOPES,
-  SCOPE_PRESETS,
   scopeI18nKey,
   type ApiKeyItem,
   type ScopeCatalogItem,
-  type ScopePreset,
 } from "./types";
 
 type ExpirationPreset = "keep" | "7d" | "30d" | "90d" | "365d" | "custom" | "never";
@@ -83,7 +81,7 @@ export default function ApiKeyFormDialog({
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [scopes, setScopes] = React.useState<string[]>(["nodes:read"]);
-  const [dataMasking, setDataMasking] = React.useState(false);
+  const [dataMasking, setDataMasking] = React.useState(true);
   const [expirationPreset, setExpirationPreset] = React.useState<ExpirationPreset>("90d");
   const [customExpiry, setCustomExpiry] = React.useState("");
   const [allowedIpsText, setAllowedIpsText] = React.useState("");
@@ -110,7 +108,7 @@ export default function ApiKeyFormDialog({
       setName("");
       setDescription("");
       setScopes(["nodes:read"]);
-      setDataMasking(false);
+      setDataMasking(true);
       setExpirationPreset("90d");
       setCustomExpiry(defaultCustomLocalDatetime());
       setAllowedIpsText("");
@@ -154,13 +152,6 @@ export default function ApiKeyFormDialog({
       }
       return base.filter((s) => s !== scopeId);
     });
-  };
-
-  const applyPreset = (preset: ScopePreset) => {
-    setScopes([...preset.scopes]);
-    if (preset.dataMasking !== undefined) {
-      setDataMasking(preset.dataMasking);
-    }
   };
 
   const submitForm = async (submittedOtp?: string) => {
@@ -373,33 +364,9 @@ export default function ApiKeyFormDialog({
             </Flex>
 
             <Flex direction="column" gap="2">
-              <Flex align="center" justify="between" wrap="wrap" gap="2">
-                <Text size="2" weight="bold">
-                  {t("apiKeys.form.scopes")}
-                </Text>
-                <Flex gap="1" wrap="wrap">
-                  {SCOPE_PRESETS.map((preset) => {
-                    const active =
-                      arraysEqualSorted(scopes, preset.scopes) &&
-                      (preset.dataMasking === undefined || dataMasking === preset.dataMasking);
-                    return (
-                      <MotionButton
-                        key={preset.id}
-                        type="button"
-                        size="1"
-                        variant={active ? "solid" : "soft"}
-                        color={preset.id === "full_admin" ? "amber" : undefined}
-                        whileTap={CONTROL_MOTION.tap}
-                        transition={CONTROL_MOTION.transition}
-                        onClick={() => applyPreset(preset)}
-                        disabled={saving}
-                      >
-                        {t(`apiKeys.presets.${preset.id}`)}
-                      </MotionButton>
-                    );
-                  })}
-                </Flex>
-              </Flex>
+              <Text size="2" weight="bold">
+                {t("apiKeys.form.scopes")}
+              </Text>
 
               <Card variant="surface" size="1">
                 <label className="flex items-start gap-2.5 cursor-pointer select-none">

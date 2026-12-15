@@ -263,7 +263,7 @@
     }
   },
   "adminNavigation": {
-    "apiKeys": "API 密钥",
+    "apiKeys": "API 密钥和 MCP",
     "events": "事件通知",
     "extensions": "外观与插件",
     "general": "通用设置",
@@ -317,7 +317,7 @@
       "expiration_30d": "30 天",
       "expiration_365d": "1 年",
       "expiration_7d": "7 天",
-      "expiration_90d": "90 天（推荐）",
+      "expiration_90d": "90 天",
       "expiration_custom": "自定义过期时间",
       "expiration_keep": "保持当前（{{date}}）",
       "expiration_never": "永不过期",
@@ -417,7 +417,7 @@
       "status": "状态",
       "usage": "使用记录"
     },
-    "title": "API 密钥",
+    "title": "API 密钥和 MCP",
     "usage_count": "{{count}} 次调用"
   },
   "chart": {
