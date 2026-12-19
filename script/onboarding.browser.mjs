@@ -143,10 +143,16 @@ try {
   await phone.getByRole("button", { name: "下一步", exact: true }).click();
   await guide(phone, "文件管理也在这里");
   const popupPromise = phone.waitForEvent("popup");
+  const visitSaved = mobile.waitForEvent("response", (response) => {
+    const request = response.request();
+    return response.ok() && request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/admin/theme/settings" &&
+      request.postDataJSON()?.[key]?.workbenchOpened === true;
+  });
   await phone.getByRole("button", { name: "打开工作台", exact: true }).click();
   const terminal = await popupPromise;
   await terminal.waitForURL("**/terminal");
-  await terminal.waitForTimeout(1000);
+  await visitSaved;
   assert.equal(settings[key].workbenchOpened, true);
   assert.equal(await terminal.locator(".km-guide-content").count(), 0);
   await terminal.goto(`${base}/terminal?uuid=node-0`);
