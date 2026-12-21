@@ -91,11 +91,12 @@ export default function ApiKeysPage() {
   const settingsQ = useRouteQuery(settingsQuery);
   const mcpEnabled = Boolean(settingsQ.data?.mcp_enabled);
   const [savingMcp, setSavingMcp] = React.useState(false);
-  const [mcpGuideTab, setMcpGuideTab] = React.useState<"claude" | "json">("claude");
+  const [mcpGuideTab, setMcpGuideTab] = React.useState<"oauth" | "claude" | "json">("oauth");
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
 
   const mcpEndpointUrl =
     typeof window !== "undefined" ? `${window.location.origin}/api/mcp` : "/api/mcp";
+  const mcpOAuthCmd = `claude mcp add --transport http komari ${mcpEndpointUrl}`;
   const mcpClaudeCmd = `claude mcp add --transport http komari ${mcpEndpointUrl} --header "Authorization: Bearer <YOUR_API_KEY>"`;
   const mcpJsonConfig = JSON.stringify(
     {
@@ -112,6 +113,12 @@ export default function ApiKeysPage() {
     null,
     2,
   );
+  const mcpSnippet =
+    mcpGuideTab === "oauth"
+      ? mcpOAuthCmd
+      : mcpGuideTab === "claude"
+        ? mcpClaudeCmd
+        : mcpJsonConfig;
 
   const copyMcpText = async (field: string, value: string) => {
     try {
@@ -188,7 +195,8 @@ export default function ApiKeysPage() {
         item.name.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
         item.key_prefix.toLowerCase().includes(q) ||
-        item.key_last4.toLowerCase().includes(q)
+        item.key_last4.toLowerCase().includes(q) ||
+        (item.oauth_client_id ?? "").toLowerCase().includes(q)
       );
     });
   }, [keys, filter, search]);
@@ -232,11 +240,12 @@ export default function ApiKeysPage() {
     try {
       await api.delete(`/api/admin/api-keys/${encodeURIComponent(deleteTarget.id)}`);
       const removedId = deleteTarget.id;
+      const isOAuth = deleteTarget.source === "mcp_oauth";
       query.setData((prev) => ({
         keys: (prev?.keys ?? []).filter((k) => k.id !== removedId),
         scopes: prev?.scopes ?? scopeCatalog,
       }));
-      toast.success(t("apiKeys.deleted_toast"));
+      toast.success(isOAuth ? t("apiKeys.revoked_toast") : t("apiKeys.deleted_toast"));
       setDeleteTarget(null);
     } catch (err) {
       toast.error(errorMessage(err, t("apiKeys.delete_failed")));
@@ -362,31 +371,32 @@ export default function ApiKeysPage() {
                 <SegmentedControl.Root
                   size="1"
                   value={mcpGuideTab}
-                  onValueChange={(v) => setMcpGuideTab(v as "claude" | "json")}
+                  onValueChange={(v) => setMcpGuideTab(v as "oauth" | "claude" | "json")}
                 >
+                  <SegmentedControl.Item value="oauth">
+                    {t("apiKeys.mcp.tab_oauth")}
+                  </SegmentedControl.Item>
                   <SegmentedControl.Item value="claude">Claude Code</SegmentedControl.Item>
                   <SegmentedControl.Item value="json">MCP JSON</SegmentedControl.Item>
                 </SegmentedControl.Root>
               </Flex>
               <div className="relative rounded-[var(--radius-2)] bg-[var(--gray-a2)] p-2.5 pr-9">
                 <pre className="overflow-x-auto font-mono text-xs leading-5 text-[var(--gray-12)]">
-                  {mcpGuideTab === "claude" ? mcpClaudeCmd : mcpJsonConfig}
+                  {mcpSnippet}
                 </pre>
                 <IconButton
                   type="button"
                   size="1"
                   variant="ghost"
                   className="absolute top-2 right-2"
-                  onClick={() =>
-                    copyMcpText("snippet", mcpGuideTab === "claude" ? mcpClaudeCmd : mcpJsonConfig)
-                  }
+                  onClick={() => copyMcpText("snippet", mcpSnippet)}
                   aria-label={t("apiKeys.mcp.copy_config")}
                 >
                   {copiedField === "snippet" ? <Check size={13} /> : <Copy size={13} />}
                 </IconButton>
               </div>
               <Text size="1" color="gray">
-                {t("apiKeys.mcp.hint")}
+                {mcpGuideTab === "oauth" ? t("apiKeys.mcp.oauth_hint") : t("apiKeys.mcp.hint")}
               </Text>
             </Flex>
           ) : null}
@@ -491,6 +501,10 @@ export default function ApiKeysPage() {
                   ) : (
                     <AnimatePresence initial={false}>
                       {filteredKeys.map((item) => {
+                        const isOAuth = item.source === "mcp_oauth";
+                        const identifierText = isOAuth
+                          ? item.oauth_client_id || t("apiKeys.mcp_oauth_client_fallback")
+                          : item.masked_key;
                         const visibleScopes = item.scopes.slice(0, 3);
                         const extraScopes = item.scopes.length - visibleScopes.length;
                         const isHighlighted = highlightId === item.id;
@@ -518,10 +532,15 @@ export default function ApiKeysPage() {
                           >
                             <TableCell>
                               <Flex direction="column" gap="1" className="min-w-44">
-                                <Flex align="center" gap="2">
+                                <Flex align="center" gap="2" wrap="wrap">
                                   <Text weight="bold" size="2">
                                     {item.name}
                                   </Text>
+                                  {isOAuth ? (
+                                    <Badge color="violet" variant="soft" size="1">
+                                      {t("apiKeys.mcp_oauth_badge")}
+                                    </Badge>
+                                  ) : null}
                                   {item.is_legacy ? (
                                     <Badge color="amber" variant="soft" size="1">
                                       {t("apiKeys.legacy_badge")}
@@ -538,9 +557,11 @@ export default function ApiKeysPage() {
                                     {item.description}
                                   </Text>
                                 ) : null}
-                                <code className="w-fit rounded bg-[var(--accent-3)] px-1.5 py-0.5 font-mono text-xs text-[var(--gray-11)]">
-                                  {item.masked_key}
-                                </code>
+                                {identifierText ? (
+                                  <code className="w-fit rounded bg-[var(--accent-3)] px-1.5 py-0.5 font-mono text-xs text-[var(--gray-11)]">
+                                    {identifierText}
+                                  </code>
+                                ) : null}
                               </Flex>
                             </TableCell>
                             <TableCell>
@@ -617,17 +638,21 @@ export default function ApiKeysPage() {
                                     <Pencil size={14} />
                                     {t("apiKeys.actions.edit")}
                                   </DropdownMenu.Item>
-                                  <DropdownMenu.Item onClick={() => setRotateTarget(item)}>
-                                    <RefreshCw size={14} />
-                                    {t("apiKeys.actions.rotate")}
-                                  </DropdownMenu.Item>
+                                  {!isOAuth ? (
+                                    <DropdownMenu.Item onClick={() => setRotateTarget(item)}>
+                                      <RefreshCw size={14} />
+                                      {t("apiKeys.actions.rotate")}
+                                    </DropdownMenu.Item>
+                                  ) : null}
                                   <DropdownMenu.Separator />
                                   <DropdownMenu.Item
                                     color="red"
                                     onClick={() => setDeleteTarget(item)}
                                   >
                                     <Trash2 size={14} />
-                                    {t("apiKeys.actions.delete")}
+                                    {isOAuth
+                                      ? t("apiKeys.actions.revoke")
+                                      : t("apiKeys.actions.delete")}
                                   </DropdownMenu.Item>
                                 </DropdownMenu.Content>
                               </DropdownMenu.Root>
@@ -701,9 +726,15 @@ export default function ApiKeysPage() {
         }}
       >
         <Dialog.Content maxWidth="420px">
-          <Dialog.Title>{t("apiKeys.delete_title")}</Dialog.Title>
+          <Dialog.Title>
+            {deleteTarget?.source === "mcp_oauth"
+              ? t("apiKeys.revoke_title")
+              : t("apiKeys.delete_title")}
+          </Dialog.Title>
           <Dialog.Description size="2" color="gray">
-            {t("apiKeys.delete_confirm", { name: deleteTarget?.name ?? "" })}
+            {deleteTarget?.source === "mcp_oauth"
+              ? t("apiKeys.revoke_confirm", { name: deleteTarget?.name ?? "" })
+              : t("apiKeys.delete_confirm", { name: deleteTarget?.name ?? "" })}
           </Dialog.Description>
           <Flex justify="end" gap="2" mt="5">
             <Button
@@ -722,7 +753,9 @@ export default function ApiKeysPage() {
               disabled={deleting}
               onClick={() => void handleDelete()}
             >
-              {t("apiKeys.actions.delete")}
+              {deleteTarget?.source === "mcp_oauth"
+                ? t("apiKeys.actions.revoke")
+                : t("apiKeys.actions.delete")}
             </MotionButton>
           </Flex>
         </Dialog.Content>

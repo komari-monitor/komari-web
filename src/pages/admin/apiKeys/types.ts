@@ -7,6 +7,8 @@ export type ScopeCatalogItem = {
 
 export type ApiKeyStatus = "active" | "disabled" | "expired";
 
+export type ApiKeySource = "api_key" | "mcp_oauth";
+
 export type ApiKeyItem = {
   id: string;
   user_uuid: string;
@@ -15,6 +17,8 @@ export type ApiKeyItem = {
   key_prefix: string;
   key_last4: string;
   masked_key: string;
+  source?: ApiKeySource;
+  oauth_client_id?: string;
   scopes: string[];
   allowed_ips: string[];
   data_masking: boolean;

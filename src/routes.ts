@@ -74,6 +74,10 @@ export const routes: RouteObject[] = [
     ...page(() => import("./pages/admin/login")),
   },
   {
+    path: "/mcp/authorize",
+    ...page(() => import("./pages/mcp/authorize")),
+  },
+  {
     path: "/admin",
     ...AdminLayout,
     children: [

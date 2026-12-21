@@ -115,6 +115,7 @@ export default function ApiKeyFormDialog({
     }
   }, [open, mode, initialKey]);
 
+  const isOAuth = mode === "edit" && initialKey?.source === "mcp_oauth";
   const isFullAdmin = scopes.includes("*");
   const hasDangerousScope = scopes.some((s) => DANGEROUS_SCOPES.has(s));
   const scopesChanged =
@@ -231,7 +232,7 @@ export default function ApiKeyFormDialog({
           description: description.trim(),
           scopes,
           data_masking: dataMasking,
-          allowed_ips: allowedIps,
+          ...(isOAuth ? {} : { allowed_ips: allowedIps }),
           ...(clearExpiration ? { clear_expiration: true } : {}),
           ...(expiresAt ? { expires_at: expiresAt } : {}),
           ...(expiresInDays !== undefined ? { expires_in_days: expiresInDays } : {}),
@@ -466,22 +467,28 @@ export default function ApiKeyFormDialog({
               </Flex>
             </Card>
 
-            <Flex direction="column" gap="1">
-              <Text as="label" size="2" weight="bold">
-                {t("apiKeys.form.allowed_ips")}
-              </Text>
+            {isOAuth ? (
               <Text size="1" color="gray">
-                {t("apiKeys.form.allowed_ips_hint")}
+                {t("apiKeys.form.oauth_ip_not_applicable")}
               </Text>
-              <TextArea
-                rows={2}
-                value={allowedIpsText}
-                onChange={(e) => setAllowedIpsText(e.target.value)}
-                placeholder={"192.0.2.10\n10.0.0.0/8"}
-                className="font-mono text-xs"
-                disabled={saving}
-              />
-            </Flex>
+            ) : (
+              <Flex direction="column" gap="1">
+                <Text as="label" size="2" weight="bold">
+                  {t("apiKeys.form.allowed_ips")}
+                </Text>
+                <Text size="1" color="gray">
+                  {t("apiKeys.form.allowed_ips_hint")}
+                </Text>
+                <TextArea
+                  rows={2}
+                  value={allowedIpsText}
+                  onChange={(e) => setAllowedIpsText(e.target.value)}
+                  placeholder={"192.0.2.10\n10.0.0.0/8"}
+                  className="font-mono text-xs"
+                  disabled={saving}
+                />
+              </Flex>
+            )}
 
             <AnimatePresence initial={false}>
               {requires2FA ? (
