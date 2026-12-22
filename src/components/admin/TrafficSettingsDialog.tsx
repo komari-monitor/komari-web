@@ -158,7 +158,7 @@ export function TrafficSettingsDialog({ uuid, name, hasQuota }: { uuid: string; 
           <ul className="space-y-1 pt-2 text-sm">
             {policy.gaps.map((gap) => <li key={gap.end}>
               {displayTime(gap.start)} 至 {displayTime(gap.end)} · {gap.kind === "unallocated"
-                ? `待归属，上传 ${bytesToGB(gap.up_bytes)} GiB、下载 ${bytesToGB(gap.down_bytes)} GiB`
+                ? `待归属，上传 ${bytesToGB(gap.up_bytes)} GB、下载 ${bytesToGB(gap.down_bytes)} GB`
                 : gap.kind === "estimated" ? "跨账期按时间估算" : gap.kind === "long_interval" ? "长采样间隔" : "采样缺口"}
             </li>)}
           </ul>
@@ -166,8 +166,8 @@ export function TrafficSettingsDialog({ uuid, name, hasQuota }: { uuid: string; 
       </div>}
       <hr className="my-5" />
       <fieldset disabled={loading || saving || !snapshot} className="space-y-3">
-        <legend className="font-semibold">本期流量校准（GiB）</legend>
-        <Text as="p" size="2" color="gray">输入提供商控制面板的真实本期已用流量。1 GiB = 1,073,741,824 字节（1024³，与主流 VPS 面板一致），最多两位小数；支持正负补偿，下期自动失效。</Text>
+        <legend className="font-semibold">本期流量校准（GB）</legend>
+        <Text as="p" size="2" color="gray">输入提供商控制面板的真实本期已用流量。1 GB = 1,000,000,000 字节，最多两位小数；支持正负补偿，下期自动失效。</Text>
         {calibration && !calibration.available && <Text as="p" size="2">{calibration.reason || "请先保存月度重置设置"}</Text>}
         {snapshot && <>
           <Text as="p" size="2">当前周期：{snapshot.cycle_start} 至 {snapshot.cycle_end}</Text>
@@ -178,7 +178,7 @@ export function TrafficSettingsDialog({ uuid, name, hasQuota }: { uuid: string; 
             <TextField.Root type="datetime-local" step={60} value={cutoff} max={localMinute(new Date())} onChange={(event) => setCutoff(event.target.value)} />
             <Text as="span" color="gray" size="2">可选本账期内最近 24 小时的时刻。</Text>
           </label>}
-          <table className="w-full text-right text-sm"><thead><tr><th className="text-left">GiB</th><th>上传</th><th>下载</th>{countingType && <th>计费用量</th>}</tr></thead><tbody>
+          <table className="w-full text-right text-sm"><thead><tr><th className="text-left">GB</th><th>上传</th><th>下载</th>{countingType && <th>计费用量</th>}</tr></thead><tbody>
             <UsageRow title="探针可用原始本期" value={snapshot.raw} billable={countingType ? billableUsage(snapshot.raw, countingType) : undefined} />
             <UsageRow title="补偿值" value={snapshot.adjustment} billable={countingType ? billableUsage(snapshot.effective, countingType) - billableUsage(snapshot.raw, countingType) : undefined} />
             <UsageRow title="校准后本期" value={snapshot.effective} billable={countingType ? billableUsage(snapshot.effective, countingType) : undefined} />
@@ -194,15 +194,15 @@ export function TrafficSettingsDialog({ uuid, name, hasQuota }: { uuid: string; 
             </Select.Root>
           </label>}
           {entryMode === "total" && countingType ? <>
-            <label className="block text-sm">提供商本期计费已用总量（GiB）<TextField.Root aria-label="提供商本期总量 GiB" value={total} inputMode="decimal" onChange={(e) => setTotal(e.target.value)} /></label>
+            <label className="block text-sm">提供商本期计费已用总量（GB）<TextField.Root aria-label="提供商本期总量 GB" value={total} inputMode="decimal" onChange={(e) => setTotal(e.target.value)} /></label>
             <Text as="p" size="2" color="gray">按“{countingTypeLabels[countingType]}”计算截点后的净增长，加到供应商用量上。</Text>
           </> : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="text-sm">提供商本期上传（GiB）<TextField.Root aria-label="提供商本期上传 GiB" value={up} inputMode="decimal" onChange={(e) => setUp(e.target.value)} /></label>
-            <label className="text-sm">提供商本期下载（GiB）<TextField.Root aria-label="提供商本期下载 GiB" value={down} inputMode="decimal" onChange={(e) => setDown(e.target.value)} /></label>
+            <label className="text-sm">提供商本期上传（GB）<TextField.Root aria-label="提供商本期上传 GB" value={up} inputMode="decimal" onChange={(e) => setUp(e.target.value)} /></label>
+            <label className="text-sm">提供商本期下载（GB）<TextField.Root aria-label="提供商本期下载 GB" value={down} inputMode="decimal" onChange={(e) => setDown(e.target.value)} /></label>
           </div>}
           <label className="block text-sm">校准说明（可选）<TextField.Root value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></label>
           <Button onClick={() => void saveCalibration()}>按提供商用量校准</Button>
-          {!!snapshot.history?.length && <details><summary className="cursor-pointer text-sm">最近校准记录</summary><ul className="space-y-2 pt-2 text-sm">{snapshot.history.map((item) => <li key={item.calibration_id}>{displayTime(item.created_at)}{item.cutoff && ` · 截至 ${displayTime(item.cutoff)}`} · {item.target_total != null ? `总量 ${bytesToGB(item.target_total)} GiB（${item.mode?.slice(6)}）` : `上传 ${bytesToGB(item.target.up)} GiB / 下载 ${bytesToGB(item.target.down)} GiB`} · 操作人 {item.operator || "管理员"}{item.note && ` · ${item.note}`}</li>)}</ul></details>}
+          {!!snapshot.history?.length && <details><summary className="cursor-pointer text-sm">最近校准记录</summary><ul className="space-y-2 pt-2 text-sm">{snapshot.history.map((item) => <li key={item.calibration_id}>{displayTime(item.created_at)}{item.cutoff && ` · 截至 ${displayTime(item.cutoff)}`} · {item.target_total != null ? `总量 ${bytesToGB(item.target_total)} GB（${item.mode?.slice(6)}）` : `上传 ${bytesToGB(item.target.up)} GB / 下载 ${bytesToGB(item.target.down)} GB`} · 操作人 {item.operator || "管理员"}{item.note && ` · ${item.note}`}</li>)}</ul></details>}
         </>}
       </fieldset>
       <Flex justify="end" mt="4"><Dialog.Close><Button variant="soft">关闭</Button></Dialog.Close></Flex>

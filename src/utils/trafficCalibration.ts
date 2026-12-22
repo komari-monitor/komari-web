@@ -1,8 +1,8 @@
 import type { CountingType } from "./trafficQuota.ts";
 
-// Billing traffic uses binary GiB (1024^3), matching mainstream VPS control panels.
-// Keep input as decimal text until the exact integer-byte conversion.
-export const GB_BYTES = 1_073_741_824;
+// Provider billing uses decimal GB. Keep input as decimal text until the exact
+// integer-byte conversion; never parseFloat/round a provider value silently.
+export const GB_BYTES = 1_000_000_000;
 export type TrafficUsage = { up: number; down: number };
 export const countingTypeLabels: Record<CountingType, string> = { sum: "上传 + 下载", max: "上下行较大值", min: "上下行较小值", up: "仅上传", down: "仅下载" };
 export type TrafficPolicy = {
@@ -62,11 +62,10 @@ export function trafficCutoff(value: string) {
 export function gbToBytes(input: string): number {
   const value = input.trim();
   if (!/^\d+(?:\.\d{1,2})?$/.test(value)) {
-    throw new Error("请输入非负 GiB 数值，最多两位小数");
+    throw new Error("请输入非负 GB 数值，最多两位小数");
   }
   const [whole, fraction = ""] = value.split(".");
-  const hundredths = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-  const bytes = (hundredths * 1_073_741_824n + 50n) / 100n;
+  const bytes = BigInt(whole) * 1_000_000_000n + BigInt(fraction.padEnd(2, "0")) * 10_000_000n;
   if (bytes > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("流量数值超出支持范围");
   return Number(bytes);
 }

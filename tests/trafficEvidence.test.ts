@@ -73,7 +73,7 @@ test("the current bucket renders new evidence and missing hours stay absent", ()
   assert.equal(buckets.filter(({ row }) => row == null).length, 23);
   assert.equal(buckets[23].row, row);
   assert.equal(observedTotals([row]).total, 151_763_256n);
-  assert.equal(evidenceByteLabel(evidenceBytes(row).rx, "en"), "67.88 MiB");
+  assert.equal(evidenceByteLabel(evidenceBytes(row).rx, "en"), "71.17 MB");
 });
 
 test("raw counters and alert residual cannot enter attribution or mark capture degraded", () => {

@@ -43,16 +43,16 @@ function harness(initialBytes = 590_558_003_200, initialRule = "sum") {
     save: async () => { const button = nodes(render()).find(n => n.props?.type === "submit"); await button.props.onClick(); },
   };
 }
-test("typing GB in the machine editor submits binary bytes, including after blur", async () => {
+test("typing GB in the machine editor submits decimal bytes, including after blur", async () => {
   const h = harness();
   h.change("550 GB"); assert.equal(h.field().props.value, "550 GB");
-  h.blur(); assert.equal(h.field().props.value, "550 GiB");
+  h.blur(); assert.equal(h.field().props.value, "550 GB");
   await h.save();
-  assert.equal(h.requests[0].body.traffic_limit, 590_558_003_200);
+  assert.equal(h.requests[0].body.traffic_limit, 550_000_000_000);
 });
-test("explicit GiB remains binary and displays normalized GiB", async () => {
+test("explicit GiB remains binary but normalized display states the actual decimal GB", async () => {
   const h = harness(); h.change("550 GiB"); h.blur();
-  assert.equal(h.field().props.value, "550 GiB");
+  assert.equal(h.field().props.value, "590.5580032 GB");
   await h.save(); assert.equal(h.requests[0].body.traffic_limit, 590_558_003_200);
 });
 test("an unrelated edit preserves original bytes exactly", async () => {
@@ -63,7 +63,7 @@ test("save independently validates the visible draft instead of submitting a sta
   const h = harness(); h.change("550 GB"); h.change("invalid"); await h.save();
   assert.equal(h.requests.length, 0);
   h.change("550.25 GB"); await h.save();
-  assert.equal(h.requests[0].body.traffic_limit, 590_826_438_656);
+  assert.equal(h.requests[0].body.traffic_limit, 550_250_000_000);
 });
 
 test("enabling a monthly quota requires an explicit rule even with a legacy max default", async () => {
@@ -76,7 +76,7 @@ test("enabling a monthly quota requires an explicit rule even with a legacy max 
   assert.equal(h.requests.length, 1);
   h.rule().props.OnSave("max");
   await h.save();
-  assert.equal(h.requests[1].body.traffic_limit, 590_558_003_200);
+  assert.equal(h.requests[1].body.traffic_limit, 550_000_000_000);
   assert.equal(h.requests[1].body.traffic_limit_type, "max");
 });
 
@@ -85,7 +85,7 @@ test("a configured quota retains its rule and disabling it omits the rule", asyn
   assert.equal(h.rule().props.value, "down");
   await h.save();
   assert.equal(h.requests[0].body.traffic_limit_type, "down");
-  h.change("0 GiB");
+  h.change("0 GB");
   await h.save();
   assert.equal(h.requests[1].body.traffic_limit, 0);
   assert.equal(h.requests[1].body.traffic_limit_type, undefined);
