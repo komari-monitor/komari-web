@@ -110,7 +110,7 @@ function EditButton({ node }: { node: NodeDetail }) {
   const privateRemarkRef = React.useRef<HTMLTextAreaElement>(null);
   const [hidden, setHidden] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [trafficLimitText, setTrafficLimitText] = useState("0 GB");
+  const [trafficLimitText, setTrafficLimitText] = useState("0 GiB");
   const [trafficLimitInvalid, setTrafficLimitInvalid] = useState(false);
   const [trafficLimitType, setTrafficLimitType] = useState("");
   const parsedLimit = parseTrafficQuota(trafficLimitText);

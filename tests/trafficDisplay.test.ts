@@ -4,15 +4,15 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { TrafficAccounting } from "@komari/proto/komari/browser/v1/browser_pb";
 import { formatTrafficGB, trafficAccountingView, trafficResetDescription, trafficResetInstant, trafficResetRemaining } from "../src/utils/trafficDisplay.ts";
 
-test("provider calibration and public/admin displays use identical decimal GB", () => {
-  assert.equal(formatTrafficGB(131_020_000_000), "131.02 GB");
-  assert.equal(formatTrafficGB(70_450_000_000), "70.45 GB");
-  assert.equal(formatTrafficGB(60_560_000_000), "60.56 GB");
-  assert.equal(formatTrafficGB(590_558_003_200), "590.56 GB");
-  assert.equal(formatTrafficGB(50_720_000_000), "50.72 GB");
-  assert.equal(formatTrafficGB(21_230_000_000), "21.23 GB");
-  assert.equal(formatTrafficGB(55_720_000_000), "55.72 GB");
-  assert.equal(formatTrafficGB(1_073_741_824), "1.07 GB");
+test("provider calibration and public/admin displays use identical binary GiB", () => {
+  assert.equal(formatTrafficGB(1_073_741_824), "1.00 GiB");
+  assert.equal(formatTrafficGB(590_558_003_200), "550.00 GiB");
+  assert.equal(formatTrafficGB(131_020_000_000), "122.02 GiB");
+  assert.equal(formatTrafficGB(70_450_000_000), "65.61 GiB");
+  assert.equal(formatTrafficGB(60_560_000_000), "56.40 GiB");
+  assert.equal(formatTrafficGB(50_720_000_000), "47.24 GiB");
+  assert.equal(formatTrafficGB(21_230_000_000), "19.77 GiB");
+  assert.equal(formatTrafficGB(55_720_000_000), "51.89 GiB");
 });
 
 test("typed accounting preserves follow/disabled/custom policy and exact UTC instant", () => {

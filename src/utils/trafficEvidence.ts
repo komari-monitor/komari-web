@@ -89,7 +89,7 @@ export function trafficHealth({online, monitoring, iface, reason, coverage, thro
 export function evidenceByteLabel(count: bigint | number, locale: string) {
   if (typeof count === "number" && (!Number.isFinite(count) || count < 0)) return "—";
   const tiers = [
-    [1_000_000_000_000n, "TB"], [1_000_000_000n, "GB"], [1_000_000n, "MB"], [1_000n, "kB"], [1n, "B"],
+    [1_099_511_627_776n, "TiB"], [1_073_741_824n, "GiB"], [1_048_576n, "MiB"], [1_024n, "KiB"], [1n, "B"],
   ] as const;
   const [unit, name] = tiers.find(([factor]) => count >= factor) ?? tiers[4];
   return `${(Number(count) / Number(unit)).toLocaleString(locale, { maximumFractionDigits: 2 })} ${name}`;

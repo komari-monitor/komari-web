@@ -28,10 +28,10 @@ export function trafficAccountingView(value?: TrafficAccounting): TrafficAccount
   };
 }
 
-// Billing traffic uses the same decimal GB as provider calibration. RAM, disks
-// and transfer rates keep their existing binary formatting.
+// Billing traffic uses binary GiB (1024^3), matching mainstream VPS control panels
+// and Komari's memory/disk/rate units.
 export function formatTrafficGB(bytes: number): string {
-  return `${(Math.max(0, bytes) / 1_000_000_000).toFixed(2)} GB`;
+  return `${(Math.max(0, bytes) / 1_073_741_824).toFixed(2)} GiB`;
 }
 
 export function trafficResetDescription(value: TrafficAccountingView): string {
