@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Callout, Card, Container, Flex, Heading, Progress, Text } from "@radix-ui/themes";
+import { Button, Callout, Card, Container, Flex, Heading, Progress, Text, TextField } from "@radix-ui/themes";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import GuideHeader from "@/components/GuideHeader";
@@ -25,6 +25,7 @@ export default function DatabaseMigration() {
   const [probeError, setProbeError] = useState(false);
   const [source, setSource] = useState<(typeof sources)[number]>("komari125");
   const [file, setFile] = useState<File>();
+  const [installToken, setInstallToken] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [progress, setProgress] = useState<number>();
   const [action, setAction] = useState<SensitiveAction | null>(null);
@@ -97,6 +98,7 @@ export default function DatabaseMigration() {
           xhr.onerror = () => reject(new Error(t("install.restore_failed")));
           xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
           xhr.open("POST", "/api/install/restore");
+          xhr.setRequestHeader("X-Install-Token", installToken.trim());
           xhr.send(form);
         });
       } else if (token && current.mode === "ready") {
@@ -122,7 +124,11 @@ export default function DatabaseMigration() {
 
   const submit = () => {
     if (!file || !status || !confirmed || progress !== undefined || baseline) return;
-    if (status.mode === "import") { void upload(file, status); return; }
+    if (status.mode === "import") {
+      if (!installToken.trim()) return;
+      void upload(file, status);
+      return;
+    }
     if (status.mode === "ready") setAction({
       action: "backup:restore", targets: [],
       resource: restCredentialResource("POST", "/api/admin/upload/init"),
@@ -159,6 +165,25 @@ export default function DatabaseMigration() {
                 </label>)}
               </fieldset>
               <Text>{t(`migration_center.sources.${source}.description`)}</Text>
+              {status.mode === "import" && (
+                <label className="block">
+                  <Text as="div" weight="bold" mb="1">Install Token</Text>
+                  <TextField.Root
+                    type="password"
+                    value={installToken}
+                    disabled={busy}
+                    autoComplete="off"
+                    className="font-mono"
+                    onChange={(event) => {
+                      setInstallToken(event.target.value);
+                      setError("");
+                    }}
+                  />
+                  <Text as="div" size="1" color="gray" mt="1">
+                    Copy from the server startup log or KOMARI_INSTALL_TOKEN
+                  </Text>
+                </label>
+              )}
               <label className="block">
                 <Text as="div" weight="bold" mb="1">{t("migration_center.file")}</Text>
                 <input type="file" accept=".zip,application/zip" disabled={busy} onChange={(event) => {
@@ -173,7 +198,7 @@ export default function DatabaseMigration() {
               {error && <Text role="alert" color="red">{error}</Text>}
               {progress !== undefined && <Progress value={progress} aria-label={t("migration_center.import")} />}
               <Flex gap="3" wrap="wrap">
-                <Button onClick={submit} disabled={!file || !confirmed || busy || probeError}>{t("migration_center.import")}</Button>
+                <Button onClick={submit} disabled={!file || !confirmed || (status.mode === "import" && !installToken.trim()) || busy || probeError}>{t("migration_center.import")}</Button>
                 {progress !== undefined && <Button variant="soft" onClick={() => cancel.current?.()}>{t("common.cancel")}</Button>}
               </Flex>
             </Flex>

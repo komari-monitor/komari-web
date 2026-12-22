@@ -30,7 +30,7 @@ type APIResponse<T> = {
   message?: string;
   data?: T;
 };
-type InstallStatus = { state: string; required: boolean };
+type InstallStatus = { state: string; required: boolean; token_required?: boolean };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/install${path}`, {
@@ -50,6 +50,8 @@ export default function Install() {
   const { t } = useTranslation();
   const [step, setStep] = useState(0);
   const [username, setUsername] = useState("");
+  const [installToken, setInstallToken] = useState("");
+  const [tokenRequired, setTokenRequired] = useState(true);
   const [password, setPassword] = useState("");
   const [passwordAgain, setPasswordAgain] = useState("");
   const [sitename, setSitename] = useState("Komari");
@@ -63,7 +65,10 @@ export default function Install() {
 
   useEffect(() => {
     void request<InstallStatus>("/status")
-      .then((status) => setReady(status.required))
+      .then((status) => {
+        setReady(status.required);
+        setTokenRequired(status.token_required ?? true);
+      })
       .catch((reason) =>
         setError(
           reason instanceof Error
@@ -75,6 +80,8 @@ export default function Install() {
 
   const next = () => {
     setError("");
+    if (step === 1 && tokenRequired && !installToken.trim())
+      return setError("Install token is required. Copy it from the server startup log or KOMARI_INSTALL_TOKEN.");
     if (step === 1 && !username.trim())
       return setError(t("install.username_required"));
     if (step === 1 && password.length < 8)
@@ -98,6 +105,9 @@ export default function Install() {
     try {
       await request("/complete", {
         method: "POST",
+        headers: installToken.trim()
+          ? { "X-Install-Token": installToken.trim() }
+          : undefined,
         body: JSON.stringify({
           username,
           password,
@@ -169,6 +179,23 @@ export default function Install() {
                   <ShieldCheck size={24} />
                   <Heading size="5">{t("install.admin_title")}</Heading>
                 </Flex>
+                {tokenRequired && (
+                  <label>
+                    <Text as="div" size="2" weight="bold" mb="1">
+                      Install Token
+                    </Text>
+                    <TextField.Root
+                      type="password"
+                      value={installToken}
+                      onChange={(event) => setInstallToken(event.target.value)}
+                      autoComplete="off"
+                      className="font-mono"
+                    />
+                    <Text as="div" size="1" color="gray" mt="1">
+                      Copy from the server startup log or KOMARI_INSTALL_TOKEN
+                    </Text>
+                  </label>
+                )}
                 <label>
                   <Text as="div" size="2" weight="bold" mb="1">
                     {t("install.username")}
