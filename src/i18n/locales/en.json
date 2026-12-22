@@ -343,7 +343,7 @@
       "description": "Expose Komari tools via Streamable HTTP MCP (/api/mcp). Clients authenticate with any API key below and inherit its scopes, IP allowlist, and Data Masking setting.",
       "endpoint_label": "Endpoint",
       "hint": "Replace <YOUR_API_KEY> with a scoped API key secret. Prefer keys with Data Masking enabled for read/assistive workflows.",
-      "oauth_hint": "Standard OAuth 2.1: no manual Authorization header needed. Clients open your browser automatically to sign in and approve scopes.",
+      "oauth_hint": "Enter the endpoint URL above in your MCP client, then follow the client's prompts to sign in and authorize access.",
       "status_off": "Disabled",
       "status_on": "Enabled",
       "tab_oauth": "OAuth",
@@ -374,13 +374,6 @@
       "resource_label": "Resource",
       "title": "Authorize MCP Client",
       "two_fa_hint": "Two-factor verification (2FA) will be prompted when you approve."
-    },
-    "presets": {
-      "ai_readonly": "AI Read-only (Masked)",
-      "full_admin": "Full Admin",
-      "operations": "Operations",
-      "readonly": "Read-only",
-      "remote": "Remote Control"
     },
     "revoke_confirm": "Are you sure you want to revoke OAuth access for \"{{name}}\"? Its tokens will stop working immediately.",
     "revoke_title": "Revoke MCP OAuth access",

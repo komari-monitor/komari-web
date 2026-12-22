@@ -38,36 +38,6 @@ export type ApiKeysListResponse = {
   scopes: ScopeCatalogItem[];
 };
 
-export type ScopePreset = {
-  id: "readonly" | "ai_readonly" | "operations" | "remote" | "full_admin";
-  scopes: string[];
-  dataMasking?: boolean;
-};
-
-export const SCOPE_PRESETS: ScopePreset[] = [
-  {
-    id: "readonly",
-    scopes: ["nodes:read", "tasks:read", "notifications:read", "system:read"],
-  },
-  {
-    id: "ai_readonly",
-    scopes: ["nodes:read", "tasks:read", "notifications:read", "system:read"],
-    dataMasking: true,
-  },
-  {
-    id: "operations",
-    scopes: ["nodes:write", "tasks:write", "notifications:write", "system:read"],
-  },
-  {
-    id: "remote",
-    scopes: ["nodes:read", "exec:run", "terminal:access"],
-  },
-  {
-    id: "full_admin",
-    scopes: ["*"],
-  },
-];
-
 export const DANGEROUS_SCOPES = new Set([
   "*",
   "exec:run",

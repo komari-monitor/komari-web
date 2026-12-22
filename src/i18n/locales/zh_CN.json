@@ -343,7 +343,7 @@
       "description": "开启 Streamable HTTP MCP 服务端点（/api/mcp）。MCP 直接复用下方 API 密钥鉴权，自动继承作用域、IP 白名单与数据脱敏开关。",
       "endpoint_label": "连接地址",
       "hint": "将 <YOUR_API_KEY> 替换为对应权限的 API 密钥明文。建议为只读/分析类 Agent 启用「数据脱敏」。",
-      "oauth_hint": "标准 OAuth 2.1：无需手动填 Header，客户端会自动打开浏览器登录并弹出授权确认页。",
+      "oauth_hint": "在 MCP 客户端中填入上方连接地址，然后按客户端指引完成登录授权即可。",
       "status_off": "未开启",
       "status_on": "已开启",
       "tab_oauth": "OAuth",
@@ -374,13 +374,6 @@
       "resource_label": "目标资源",
       "title": "授权 MCP 客户端访问",
       "two_fa_hint": "点击批准后将弹出二次验证（2FA）窗口。"
-    },
-    "presets": {
-      "ai_readonly": "AI 只读（脱敏）",
-      "full_admin": "完全管理",
-      "operations": "运维管理",
-      "readonly": "只读监控",
-      "remote": "远程控制"
     },
     "revoke_confirm": "确定要吊销「{{name}}」的 OAuth 授权吗？该客户端的现有令牌将立即失效。",
     "revoke_title": "吊销 MCP OAuth 授权",

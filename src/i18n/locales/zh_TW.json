@@ -343,7 +343,7 @@
       "description": "開啟 Streamable HTTP MCP 服務端點（/api/mcp）。MCP 直接複用下方 API 金鑰驗證，自動繼承作用域、IP 白名單與資料脫敏開關。",
       "endpoint_label": "連線位址",
       "hint": "將 <YOUR_API_KEY> 替換為對應權限的 API 金鑰明文。建議為唯讀/分析類 Agent 啟用「資料脫敏」。",
-      "oauth_hint": "標準 OAuth 2.1：無需手動填寫 Header，用戶端會自動開啟瀏覽器登入並彈出授權確認頁。",
+      "oauth_hint": "在 MCP 用戶端中填入上方連線位址，然後依用戶端指引完成登入授權即可。",
       "status_off": "未開啟",
       "status_on": "已開啟",
       "tab_oauth": "OAuth",
@@ -374,13 +374,6 @@
       "resource_label": "目標資源",
       "title": "授權 MCP 用戶端存取",
       "two_fa_hint": "點擊核准後將彈出雙重驗證（2FA）視窗。"
-    },
-    "presets": {
-      "ai_readonly": "AI 唯讀（脫敏）",
-      "full_admin": "完全管理",
-      "operations": "維運管理",
-      "readonly": "唯讀監控",
-      "remote": "遠端控制"
     },
     "revoke_confirm": "確定要撤銷「{{name}}」的 OAuth 授權嗎？該用戶端的現有權杖將立即失效。",
     "revoke_title": "撤銷 MCP OAuth 授權",

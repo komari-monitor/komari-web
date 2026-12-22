@@ -2,11 +2,9 @@ import React from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
-  Badge,
   Button,
   Callout,
   Card,
-  Checkbox,
   Dialog,
   Flex,
   Select,
@@ -15,7 +13,7 @@ import {
   TextArea,
   TextField,
 } from "@radix-ui/themes";
-import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { InlineTwoFactorField } from "@/components/auth/TwoFactorStepUp";
 import {
@@ -28,12 +26,8 @@ import { MotionButton } from "@/components/ui/motion-radix";
 import { ApiError, api, errorMessage, serverMessage } from "@/lib/http";
 import { CONTROL_MOTION } from "@/lib/motion";
 import { SPACE } from "@/lib/spacing";
-import {
-  DANGEROUS_SCOPES,
-  scopeI18nKey,
-  type ApiKeyItem,
-  type ScopeCatalogItem,
-} from "./types";
+import ScopeSelector from "./ScopeSelector";
+import { type ApiKeyItem, type ScopeCatalogItem } from "./types";
 
 type ExpirationPreset = "keep" | "7d" | "30d" | "90d" | "365d" | "custom" | "never";
 
@@ -116,8 +110,6 @@ export default function ApiKeyFormDialog({
   }, [open, mode, initialKey]);
 
   const isOAuth = mode === "edit" && initialKey?.source === "mcp_oauth";
-  const isFullAdmin = scopes.includes("*");
-  const hasDangerousScope = scopes.some((s) => DANGEROUS_SCOPES.has(s));
   const scopesChanged =
     mode === "edit" && initialKey
       ? !arraysEqualSorted(scopes, initialKey.scopes)
@@ -125,35 +117,6 @@ export default function ApiKeyFormDialog({
   const maskingRelaxed =
     mode === "edit" && Boolean(initialKey?.data_masking) && !dataMasking;
   const requires2FA = twoFaEnabled && (mode === "create" || scopesChanged || maskingRelaxed);
-
-  const groupedScopes = React.useMemo(() => {
-    const groups = new Map<string, ScopeCatalogItem[]>();
-    for (const item of scopeCatalog) {
-      if (item.id === "*") continue;
-      const list = groups.get(item.group) ?? [];
-      list.push(item);
-      groups.set(item.group, list);
-    }
-    return Array.from(groups.entries());
-  }, [scopeCatalog]);
-
-  const toggleFullAdmin = (checked: boolean) => {
-    if (checked) {
-      setScopes(["*"]);
-    } else {
-      setScopes(["nodes:read"]);
-    }
-  };
-
-  const toggleScope = (scopeId: string, checked: boolean) => {
-    setScopes((prev) => {
-      const base = prev.filter((s) => s !== "*");
-      if (checked) {
-        return base.includes(scopeId) ? base : [...base, scopeId];
-      }
-      return base.filter((s) => s !== scopeId);
-    });
-  };
 
   const submitForm = async (submittedOtp?: string) => {
     const otpToSend = (submittedOtp ?? twoFaCode).trim();
@@ -368,85 +331,13 @@ export default function ApiKeyFormDialog({
               <Text size="2" weight="bold">
                 {t("apiKeys.form.scopes")}
               </Text>
-
-              <Card variant="surface" size="1">
-                <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                  <Checkbox
-                    checked={isFullAdmin}
-                    onCheckedChange={(checked) => toggleFullAdmin(Boolean(checked))}
-                    disabled={saving}
-                  />
-                  <Flex direction="column" gap="1">
-                    <Flex align="center" gap="2">
-                      <Text size="2" weight="bold">
-                        {t("apiKeys.scopes.full_admin")}
-                      </Text>
-                      <Badge color="red" size="1" variant="soft">
-                        *
-                      </Badge>
-                    </Flex>
-                    <Text size="1" color="gray">
-                      {t("apiKeys.scopes_desc.full_admin")}
-                    </Text>
-                  </Flex>
-                </label>
-              </Card>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {groupedScopes.map(([group, items]) => (
-                  <Card key={group} variant="surface" size="1">
-                    <Text as="div" size="1" weight="bold" color="gray" mb="2">
-                      {t(`apiKeys.scope_groups.${group}`)}
-                    </Text>
-                    <Flex direction="column" gap="2">
-                      {items.map((item) => {
-                        const key = scopeI18nKey(item.id);
-                        const checked = isFullAdmin || scopes.includes(item.id);
-                        return (
-                          <label
-                            key={item.id}
-                            className="flex items-start gap-2 cursor-pointer select-none"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={(val) => toggleScope(item.id, Boolean(val))}
-                              disabled={saving || isFullAdmin}
-                            />
-                            <Flex direction="column">
-                              <Flex align="center" gap="1">
-                                <Text size="2" weight="medium">
-                                  {t(`apiKeys.scopes.${key}`)}
-                                </Text>
-                                {item.dangerous ? (
-                                  <Badge color="amber" size="1" variant="soft">
-                                    {t("apiKeys.high_risk")}
-                                  </Badge>
-                                ) : null}
-                              </Flex>
-                              <Text size="1" color="gray">
-                                {t(`apiKeys.scopes_desc.${key}`)}
-                              </Text>
-                            </Flex>
-                          </label>
-                        );
-                      })}
-                    </Flex>
-                  </Card>
-                ))}
-              </div>
-
-              <AnimatePresence initial={false}>
-                {hasDangerousScope ? (
-                  <GapCollapse key="dangerous-scope-callout" gap={SPACE.group}>
-                    <Callout.Root color="amber" size="1">
-                      <Callout.Icon>
-                        <AlertTriangle size={16} />
-                      </Callout.Icon>
-                      <Callout.Text>{t("apiKeys.form.high_privilege_warning")}</Callout.Text>
-                    </Callout.Root>
-                  </GapCollapse>
-                ) : null}
-              </AnimatePresence>
+              <ScopeSelector
+                catalog={scopeCatalog}
+                value={scopes}
+                onChange={setScopes}
+                disabled={saving}
+                dangerColor="amber"
+              />
             </Flex>
 
             <Card variant="surface" size="1">

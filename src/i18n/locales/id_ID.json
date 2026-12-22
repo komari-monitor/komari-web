@@ -343,7 +343,7 @@
       "description": "Aktifkan endpoint Streamable HTTP MCP (/api/mcp). Klien memakai Kunci API yang sama serta mewarisi cakupan, daftar IP, dan opsi penyamaran data.",
       "endpoint_label": "Endpoint",
       "hint": "Ganti <YOUR_API_KEY> dengan rahasia Kunci API Anda. Disarankan memakai kunci dengan penyamaran data aktif untuk skenario baca/analisis.",
-      "oauth_hint": "OAuth 2.1 standar: tidak perlu mengisi Header manual. Klien akan membuka browser secara otomatis untuk login dan meminta persetujuan.",
+      "oauth_hint": "Masukkan alamat endpoint di atas pada klien MCP Anda, lalu ikuti panduan klien untuk login dan memberikan otorisasi.",
       "status_off": "Nonaktif",
       "status_on": "Aktif",
       "tab_oauth": "OAuth",
@@ -374,13 +374,6 @@
       "resource_label": "Resource",
       "title": "Otorisasi Klien MCP",
       "two_fa_hint": "Verifikasi dua faktor (2FA) akan diminta saat Anda menyetujui."
-    },
-    "presets": {
-      "ai_readonly": "AI Hanya Baca (Tersamar)",
-      "full_admin": "Admin Penuh",
-      "operations": "Operasional",
-      "readonly": "Hanya Baca",
-      "remote": "Kontrol Jarak Jauh"
     },
     "revoke_confirm": "Yakin ingin mencabut akses OAuth untuk \"{{name}}\"? Token klien tersebut akan langsung tidak berlaku.",
     "revoke_title": "Cabut akses MCP OAuth",

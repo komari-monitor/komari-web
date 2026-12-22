@@ -343,7 +343,7 @@
       "description": "Streamable HTTP MCP (/api/mcp) を有効にします。API キーの権限スコープ・IP 制限・データマスキング設定をそのまま継承します。",
       "endpoint_label": "エンドポイント",
       "hint": "<YOUR_API_KEY> を実際の API キーに置き換えてください。分析用途にはデータマスキング有効のキーをおすすめします。",
-      "oauth_hint": "標準 OAuth 2.1：手動で Header を設定する必要はありません。クライアントがブラウザを自動で開いてログインと認可を行います。",
+      "oauth_hint": "MCP クライアントに上記の接続先 URL を入力し、クライアントの案内に従ってログイン・認可を行ってください。",
       "status_off": "無効",
       "status_on": "有効",
       "tab_oauth": "OAuth",
@@ -374,13 +374,6 @@
       "resource_label": "対象リソース",
       "title": "MCP クライアントを認可",
       "two_fa_hint": "承認時に二要素認証（2FA）の確認が表示されます。"
-    },
-    "presets": {
-      "ai_readonly": "AI 読み取り専用 (マスク)",
-      "full_admin": "フル管理",
-      "operations": "運用管理",
-      "readonly": "読み取り専用",
-      "remote": "リモート操作"
     },
     "revoke_confirm": "「{{name}}」の OAuth 認可を取り消しますか？既存のトークンは直ちに無効になります。",
     "revoke_title": "MCP OAuth 認可を取り消す",

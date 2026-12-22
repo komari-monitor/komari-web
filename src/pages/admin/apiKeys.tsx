@@ -91,13 +91,11 @@ export default function ApiKeysPage() {
   const settingsQ = useRouteQuery(settingsQuery);
   const mcpEnabled = Boolean(settingsQ.data?.mcp_enabled);
   const [savingMcp, setSavingMcp] = React.useState(false);
-  const [mcpGuideTab, setMcpGuideTab] = React.useState<"oauth" | "claude" | "json">("oauth");
+  const [mcpGuideTab, setMcpGuideTab] = React.useState<"oauth" | "json">("oauth");
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
 
   const mcpEndpointUrl =
     typeof window !== "undefined" ? `${window.location.origin}/api/mcp` : "/api/mcp";
-  const mcpOAuthCmd = `claude mcp add --transport http komari ${mcpEndpointUrl}`;
-  const mcpClaudeCmd = `claude mcp add --transport http komari ${mcpEndpointUrl} --header "Authorization: Bearer <YOUR_API_KEY>"`;
   const mcpJsonConfig = JSON.stringify(
     {
       mcpServers: {
@@ -113,12 +111,6 @@ export default function ApiKeysPage() {
     null,
     2,
   );
-  const mcpSnippet =
-    mcpGuideTab === "oauth"
-      ? mcpOAuthCmd
-      : mcpGuideTab === "claude"
-        ? mcpClaudeCmd
-        : mcpJsonConfig;
 
   const copyMcpText = async (field: string, value: string) => {
     try {
@@ -371,33 +363,42 @@ export default function ApiKeysPage() {
                 <SegmentedControl.Root
                   size="1"
                   value={mcpGuideTab}
-                  onValueChange={(v) => setMcpGuideTab(v as "oauth" | "claude" | "json")}
+                  onValueChange={(v) => setMcpGuideTab(v as "oauth" | "json")}
                 >
                   <SegmentedControl.Item value="oauth">
                     {t("apiKeys.mcp.tab_oauth")}
                   </SegmentedControl.Item>
-                  <SegmentedControl.Item value="claude">Claude Code</SegmentedControl.Item>
                   <SegmentedControl.Item value="json">MCP JSON</SegmentedControl.Item>
                 </SegmentedControl.Root>
               </Flex>
-              <div className="relative rounded-[var(--radius-2)] bg-[var(--gray-a2)] p-2.5 pr-9">
-                <pre className="overflow-x-auto font-mono text-xs leading-5 text-[var(--gray-12)]">
-                  {mcpSnippet}
-                </pre>
-                <IconButton
-                  type="button"
-                  size="1"
-                  variant="ghost"
-                  className="absolute top-2 right-2"
-                  onClick={() => copyMcpText("snippet", mcpSnippet)}
-                  aria-label={t("apiKeys.mcp.copy_config")}
-                >
-                  {copiedField === "snippet" ? <Check size={13} /> : <Copy size={13} />}
-                </IconButton>
-              </div>
-              <Text size="1" color="gray">
-                {mcpGuideTab === "oauth" ? t("apiKeys.mcp.oauth_hint") : t("apiKeys.mcp.hint")}
-              </Text>
+              {mcpGuideTab === "oauth" ? (
+                <div className="rounded-[var(--radius-2)] bg-[var(--gray-a2)] px-3 py-2.5">
+                  <Text size="2" color="gray">
+                    {t("apiKeys.mcp.oauth_hint")}
+                  </Text>
+                </div>
+              ) : (
+                <>
+                  <div className="relative rounded-[var(--radius-2)] bg-[var(--gray-a2)] p-2.5 pr-9">
+                    <pre className="overflow-x-auto font-mono text-xs leading-5 text-[var(--gray-12)]">
+                      {mcpJsonConfig}
+                    </pre>
+                    <IconButton
+                      type="button"
+                      size="1"
+                      variant="ghost"
+                      className="absolute top-2 right-2"
+                      onClick={() => copyMcpText("snippet", mcpJsonConfig)}
+                      aria-label={t("apiKeys.mcp.copy_config")}
+                    >
+                      {copiedField === "snippet" ? <Check size={13} /> : <Copy size={13} />}
+                    </IconButton>
+                  </div>
+                  <Text size="1" color="gray">
+                    {t("apiKeys.mcp.hint")}
+                  </Text>
+                </>
+              )}
             </Flex>
           ) : null}
         </Flex>
