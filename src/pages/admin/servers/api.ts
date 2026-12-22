@@ -39,6 +39,7 @@ export interface ClientTrafficLedger {
   uuid: string;
   mode: TrafficCycleMode;
   reset_day: number;
+  reset_time?: string;
   interval_days: number;
   anchor_at?: string | null;
   anchor_date?: string;
@@ -64,6 +65,7 @@ export interface ClientTrafficLedger {
 export interface ClientTrafficConfig {
   mode: TrafficCycleMode;
   reset_day: number;
+  reset_time?: string;
   interval_days: number;
   anchor_date?: string;
   timezone: string;

@@ -33,12 +33,26 @@ type CalibrationMode = "targets" | "total" | "deltas";
 type TrafficConfigForm = {
   mode: TrafficCycleMode;
   resetDay: string;
+  resetTime: string;
   intervalDays: string;
   anchorDate: string;
   timezone: string;
   trafficLimit: string;
   trafficLimitType: string;
 };
+
+const DEFAULT_RESET_TIME = "00:00:00";
+
+function normalizeResetTime(value?: string | null): string {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return DEFAULT_RESET_TIME;
+  if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(trimmed)) return `${trimmed}:00`;
+  return trimmed;
+}
+
+function isValidResetTime(value: string): boolean {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value);
+}
 
 const cycleModes: TrafficCycleMode[] = ["agent", "monthly", "fixed_days", "manual"];
 const modeLabels: Record<TrafficCycleMode, string> = {
@@ -85,14 +99,28 @@ function lastResetDateString(resetDay: number, timezone?: string) {
   return formatYmd(prevYear, prevMonth, Math.min(resetDay, daysIn(prevYear, prevMonth)));
 }
 
-function formatDate(value: string | null | undefined, timezone: string, locale: string) {
+function formatDate(value: string | null | undefined, timezone: string, locale: string, includeTimezone = false) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   try {
-    const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
-    if (timezone && timezone !== "Local") options.timeZone = timezone;
-    return new Intl.DateTimeFormat(locale, options).format(date);
+    const hasCustomTz = Boolean(timezone && timezone !== "Local");
+    const options: Intl.DateTimeFormatOptions = {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    };
+    if (hasCustomTz) {
+      options.timeZone = timezone;
+    } else if (includeTimezone) {
+      options.timeZoneName = "short";
+    }
+    const formatted = new Intl.DateTimeFormat(locale, options).format(date);
+    return includeTimezone && hasCustomTz ? `${formatted} (${timezone})` : formatted;
   } catch {
     return date.toLocaleString(locale);
   }
@@ -146,6 +174,7 @@ export default function TrafficButton({
   const [config, setConfig] = useState<TrafficConfigForm>({
     mode: "agent",
     resetDay: "1",
+    resetTime: DEFAULT_RESET_TIME,
     intervalDays: "30",
     anchorDate: todayDateString(defaultTimezone),
     timezone: "",
@@ -170,6 +199,7 @@ export default function TrafficButton({
       setConfig({
         mode: result.mode,
         resetDay: String(result.reset_day ?? 1),
+        resetTime: normalizeResetTime(result.reset_time),
         intervalDays: String(result.interval_days ?? 30),
         anchorDate:
           result.anchor_date ||
@@ -272,6 +302,7 @@ export default function TrafficButton({
   const handleConfigSave = async () => {
     const trafficLimit = stringToBytes(config.trafficLimit);
     const resetDay = Number(config.resetDay);
+    const resetTime = normalizeResetTime(config.resetTime);
     const intervalDays = Number(config.intervalDays);
     if (trafficLimit === null || trafficLimit < 0) {
       toast.error(t("admin.nodeEdit.trafficLimitInvalid"));
@@ -279,6 +310,10 @@ export default function TrafficButton({
     }
     if (config.mode === "monthly" && (!Number.isInteger(resetDay) || resetDay < 1 || resetDay > 31)) {
       toast.error(t("settings.invalid_integer"));
+      return;
+    }
+    if (config.mode === "monthly" && !isValidResetTime(resetTime)) {
+      toast.error(t("admin.trafficLedger.resetTimeInvalid"));
       return;
     }
     if (config.mode === "fixed_days" && (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 36500)) {
@@ -305,6 +340,7 @@ export default function TrafficButton({
       await configureClientTrafficLedger(node.uuid, {
         mode: config.mode,
         reset_day: Number.isInteger(resetDay) ? resetDay : 1,
+        reset_time: isValidResetTime(resetTime) ? resetTime : DEFAULT_RESET_TIME,
         interval_days: Number.isInteger(intervalDays) ? intervalDays : 30,
         ...(config.mode === "fixed_days" ? { anchor_date: config.anchorDate } : {}),
         timezone,
@@ -421,7 +457,8 @@ export default function TrafficButton({
         (config.mode === "fixed_days" && !touchedFields.anchorDate)),
   );
   const displayTimezone = ledger?.timezone && ledger.timezone !== "Local" ? ledger.timezone : defaultTimezone;
-  const formatTs = (value?: string | null) => formatDate(value, displayTimezone, i18n.language);
+  const formatTs = (value?: string | null, includeTimezone = false) =>
+    formatDate(value, displayTimezone, i18n.language, includeTimezone);
 
   const cycleRemaining = (endIso: string) => {
     const diff = Date.parse(endIso) - now;
@@ -533,8 +570,8 @@ export default function TrafficButton({
                   {ledger.mode === "agent"
                     ? t("admin.trafficLedger.cycleAgent")
                     : ledger.cycle_end_at
-                      ? `${formatTs(ledger.cycle_start_at)} – ${formatTs(ledger.cycle_end_at)} · ${cycleRemaining(ledger.cycle_end_at)}`
-                      : `${formatTs(ledger.cycle_start_at)} · ${t("admin.trafficLedger.cycleNoEnd")}`}
+                      ? `${formatTs(ledger.cycle_start_at)} – ${formatTs(ledger.cycle_end_at, true)} · ${cycleRemaining(ledger.cycle_end_at)}`
+                      : `${formatTs(ledger.cycle_start_at, true)} · ${t("admin.trafficLedger.cycleNoEnd")}`}
                 </Text>
               </Flex>
 
@@ -632,20 +669,32 @@ export default function TrafficButton({
                 </label>
 
                 {config.mode === "monthly" && (
-                  <label className="flex min-w-0 flex-col gap-1 text-sm">
-                    <span>{t("admin.trafficLedger.resetDay")}</span>
-                    <TextField.Root
-                      type="number"
-                      min="1"
-                      max="31"
-                      value={config.resetDay}
-                      onChange={(e) => {
-                        setTouchedFields((cur) => ({ ...cur, resetDay: true }));
-                        updateConfig("resetDay", e.currentTarget.value);
-                      }}
-                    />
-                    <Text as="span" size="1" color="gray">{t("admin.trafficLedger.resetDayHint")}</Text>
-                  </label>
+                  <>
+                    <label className="flex min-w-0 flex-col gap-1 text-sm">
+                      <span>{t("admin.trafficLedger.resetDay")}</span>
+                      <TextField.Root
+                        type="number"
+                        min="1"
+                        max="31"
+                        value={config.resetDay}
+                        onChange={(e) => {
+                          setTouchedFields((cur) => ({ ...cur, resetDay: true }));
+                          updateConfig("resetDay", e.currentTarget.value);
+                        }}
+                      />
+                      <Text as="span" size="1" color="gray">{t("admin.trafficLedger.resetDayHint")}</Text>
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1 text-sm">
+                      <span>{t("admin.trafficLedger.resetTime")}</span>
+                      <TextField.Root
+                        type="time"
+                        step="1"
+                        value={config.resetTime}
+                        onChange={(e) => updateConfig("resetTime", e.currentTarget.value)}
+                      />
+                      <Text as="span" size="1" color="gray">{t("admin.trafficLedger.resetTimeHint")}</Text>
+                    </label>
+                  </>
                 )}
 
                 {config.mode === "fixed_days" && (
