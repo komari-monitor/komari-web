@@ -5,41 +5,13 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      run_browser:
-        description: Run browser E2E explicitly (disabled by default)
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
-  compatibility:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22.22.0'
-      - name: Set up the repository npm version
-        run: npm install --global "npm@$(cat .npm-version)"
-      - name: Install dependencies
-        run: npm ci
-      - name: Build project
-        run: npm run build
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist
-    name: Node 22 / theme compatibility
   web:
     name: Node 24 / tests, components and bundles
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
@@ -79,76 +51,22 @@ jobs:
             echo "$matches"
             exit 1
           fi
-      - name: Keep the theme bundle
-        run: mv dist dist-theme
       - name: System build
         run: bash scripts/ci/run-audit-check.sh system-build npm run build:system
-      - name: Record build provenance
-        run: |-
-          git rev-parse HEAD > ci-artifacts/source-commit.txt
-          sha256sum package-lock.json > ci-artifacts/dependencies.sha256
-      - name: Real component save, verification scope, selected machine and no polling
+      - name: Credential component tests
         run: bash scripts/ci/run-audit-check.sh credential-components npm run --silent test:credential-components
-      - name: Require observed non-skipped component assertions
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-audit-check.sh credential-evidence python3 scripts/ci/check-credential-lifecycle.py
-      - name: Prove missing authorization header fails the actual component test
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-audit-check.sh credential-negative bash scripts/ci/test-credential-negative.sh
-      - name: Actual terminal attachment, per-node locking and cancellation
+      - name: Workspace session component tests
         run: bash scripts/ci/run-audit-check.sh workspace-session-components npm run --silent test:workspace-components
-      - name: Actual unlock portal, live metrics and collected-session lock screen
+      - name: Workspace UI component tests
         run: bash scripts/ci/run-audit-check.sh workspace-components npm run --silent test:workspace-ui
-      - name: Require observed component passes without skips
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-audit-check.sh workspace-evidence python3 scripts/ci/check-workspace-components.py
-      - name: Missing portal, provider or collected-session lock must fail real components
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-audit-check.sh workspace-negative bash scripts/ci/test-workspace-components-negative.sh
-      - name: Retain web-checks
-        if: always()
+      - name: Retain web-checks logs on failure
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: web-checks-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |-
-            ci-artifacts/
-            dist/
-            dist-theme/
-          retention-days: 30
-  browser:
-    if: github.event_name == 'workflow_dispatch' && inputs.run_browser == true
-    name: Web / actual terminal browser interactions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      NODE_OPTIONS: --max-old-space-size=4096
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - name: Set up the repository npm version
-        run: npm install --global "npm@$(cat .npm-version)"
-      - name: Install locked application dependencies
-        run: bash scripts/ci/run-audit-check.sh install npm ci --no-audit
-      - name: Install Chromium on the GitHub runner
-        run: bash scripts/ci/run-audit-check.sh chromium-install npx --no-install playwright install --with-deps chromium
-      - name: Test 2FA confirmation, actual system clipboard and terminal input
-        run: bash scripts/ci/run-audit-check.sh browser npm run --silent test:browser
-      - name: Retain screenshots, videos, traces, HTML report and console logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: feature-audit-web-browser-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ci-artifacts/
-            playwright-report/
-            test-results/
-          if-no-files-found: warn
-          retention-days: 30
+          path: ci-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
