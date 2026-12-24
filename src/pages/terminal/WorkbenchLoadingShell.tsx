@@ -1,23 +1,24 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Code2, Files, Search, SquareTerminal, X } from "lucide-react";
+import { Code2, Loader2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import Loading from "@/components/loading";
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING } from "@/lib/motion";
 
 interface WorkbenchLoadingShellProps {
   title?: string;
+  windowMode?: boolean;
   onClose?: () => void;
 }
 
 /**
- * 工作台懒加载期间的即时外壳（1 帧内可见）：
- * 与 FileEditorDialog 同尺寸同视觉锚点，弱网下点击“打开工作台”或双击文件立刻弹出，
- * 避免 <Suspense fallback={null}> 造成的“点了没反应”假死感，且支持随时关闭或按 Esc 取消。
+ * 工作台懒加载期间的轻量占位外壳：
+ * - windowMode 下直接内联在桌面窗口内渲染，不再全屏 portal 遮挡桌面；
+ * - 去掉笨重的居中转圈与文案，改用顶部细进度条 + 轻提示。
  */
 export function WorkbenchLoadingShell({
   title,
+  windowMode = false,
   onClose,
 }: WorkbenchLoadingShellProps) {
   const { t } = useTranslation();
@@ -33,6 +34,41 @@ export function WorkbenchLoadingShell({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
+
+  const progressBar = (
+    <motion.div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px] origin-left bg-[#55a7e0]"
+      initial={{ scaleX: 0.08, opacity: 0.9 }}
+      animate={{ scaleX: [0.15, 0.72, 0.92] }}
+      transition={{ duration: 2.2, ease: MOTION_EASE.out }}
+    />
+  );
+
+  if (windowMode) {
+    return (
+      <div
+        data-workbench-loading="true"
+        role="status"
+        aria-busy="true"
+        aria-label={title || t("file_manager.editor.loading_workbench", "Loading workbench...")}
+        className="relative flex h-full w-full flex-col bg-[#1e1e1e] text-[#cccccc]"
+      >
+        {progressBar}
+        <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#2b2b2b] bg-[#181818] px-3 text-[11px] text-neutral-400">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <Code2 size={14} className="shrink-0 text-[#55a7e0]" />
+            <span className="truncate">{title || t("file_manager.editor.title", "File editor")}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-neutral-300">
+            <Loader2 size={12} className="animate-spin text-[#55a7e0]" />
+            <span>{t("file_manager.editor.loading_editor", "Loading...")}</span>
+          </span>
+        </div>
+        <div className="min-h-0 flex-1 bg-[#1e1e1e]" />
+      </div>
+    );
+  }
 
   if (typeof document === "undefined") return null;
 
@@ -57,20 +93,16 @@ export function WorkbenchLoadingShell({
       aria-label={title || t("file_manager.editor.loading_workbench", "Loading workbench...")}
     >
       <div className="relative flex h-full min-h-0 flex-col text-[#cccccc]">
-        {/* 顶部细进度条，给出清晰的持续加载反馈 */}
-        <motion.div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px] origin-left bg-[#55a7e0]"
-          initial={{ scaleX: 0.08, opacity: 0.9 }}
-          animate={{ scaleX: [0.15, 0.72, 0.92] }}
-          transition={{ duration: 2.6, ease: MOTION_EASE.out }}
-        />
+        {progressBar}
 
-        {/* 标题栏 */}
         <div className="flex h-9 shrink-0 items-center border-b border-[#2b2b2b] bg-[#202020] pl-3">
           <Code2 size={16} className="mr-2 text-[#55a7e0]" />
           <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#eeeeee]">
             {title || t("file_manager.editor.title", "File editor")}
+          </span>
+          <span className="mr-2 inline-flex items-center gap-1.5 text-[11px] text-neutral-400">
+            <Loader2 size={12} className="animate-spin text-[#55a7e0]" />
+            <span>{t("file_manager.editor.loading_editor", "Loading...")}</span>
           </span>
           {onClose && (
             <button
@@ -84,41 +116,7 @@ export function WorkbenchLoadingShell({
           )}
         </div>
 
-        {/* 菜单栏占位 */}
-        <div className="flex h-8 shrink-0 items-center gap-3 border-b border-[#2b2b2b] bg-[#181818] px-3">
-          <span className="h-2.5 w-8 rounded bg-white/[0.08]" />
-          <span className="h-2.5 w-8 rounded bg-white/[0.08]" />
-          <span className="h-2.5 w-8 rounded bg-white/[0.08]" />
-        </div>
-
-        {/* 主体骨架：左侧活动栏 + 资源管理器骨架 + 中央加载指示 */}
-        <div className="flex min-h-0 flex-1">
-          <div className="flex w-10 shrink-0 flex-col items-center gap-3 border-r border-[#2b2b2b] bg-[#161616] py-3 text-neutral-600">
-            <Files size={18} strokeWidth={1.6} />
-            <Search size={18} strokeWidth={1.6} />
-            <div className="mt-auto">
-              <SquareTerminal size={17} strokeWidth={1.6} />
-            </div>
-          </div>
-          <div className="hidden w-[250px] shrink-0 flex-col gap-2.5 border-r border-[#2b2b2b] bg-[#181818] p-3 md:flex">
-            <span className="h-2.5 w-20 rounded bg-white/[0.09]" />
-            {[72, 56, 84, 64, 78, 50, 68].map((w, idx) => (
-              <span
-                key={idx}
-                className="h-3 animate-pulse rounded bg-white/[0.06]"
-                style={{ width: `${w}%`, animationDelay: `${idx * 60}ms` }}
-              />
-            ))}
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-[#1e1e1e] text-neutral-400">
-            <Loading compact />
-            <span className="text-xs text-neutral-300">
-              {t("file_manager.editor.loading_workbench", "Loading workbench...")}
-            </span>
-          </div>
-        </div>
-
-        {/* 状态栏占位 */}
+        <div className="min-h-0 flex-1 bg-[#1e1e1e]" />
         <div className="h-6 shrink-0 bg-[#007acc]/80" />
       </div>
     </motion.div>,

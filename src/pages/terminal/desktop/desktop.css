@@ -1,0 +1,17 @@
+/* Optionally suspend expensive nested backdrop-filter passes while dragging/resizing
+ * ONLY when the user opts in via Settings -> Desktop & Windows (off by default so
+ * frosted glass stays intact across windows and the taskbar during gestures). */
+[data-komari-desktop="true"][data-desktop-interacting="true"][data-desktop-suspend-blur="true"] [data-window-surface="true"],
+[data-komari-desktop="true"][data-desktop-interacting="true"][data-desktop-suspend-blur="true"] [data-desktop-taskbar="true"],
+[data-komari-desktop="true"][data-desktop-interacting="true"][data-desktop-suspend-blur="true"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-komari-desktop="true"][data-desktop-interacting="true"][data-desktop-suspend-blur="true"] [data-window-surface="true"] {
+  background-color: var(--km-window-drag-bg, rgba(18, 19, 22, 0.94)) !important;
+}
+
+[data-komari-desktop="true"][data-desktop-interacting="true"][data-desktop-suspend-blur="true"] [data-desktop-taskbar="true"] {
+  background-color: var(--km-taskbar-drag-bg, rgba(18, 19, 23, 0.94)) !important;
+}

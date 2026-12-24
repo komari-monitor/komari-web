@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
-import { CONTROL_MOTION, MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
-import type {
-  MouseEvent as ReactMouseEvent,
-  RefObject,
-  TouchEvent as ReactTouchEvent,
-} from "react";
-import { useTranslation } from "react-i18next";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
@@ -20,8 +11,6 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { getOSImage } from "@/utils/osImageHelper";
-import FileManagerPanel from "./FileManagerPanel";
-import TerminalBackgroundMedia from "./TerminalBackgroundMedia";
 import TerminalSession from "./TerminalSession";
 import TerminalPaneTree, {
   PersistentSessionPortal,
@@ -44,6 +33,14 @@ import {
 } from "./terminalTypes";
 
 export interface TerminalPaneStageProps {
+  windowId?: string;
+  isWindowFocused?: boolean;
+  externalDndContext?: boolean;
+  externalSessionHost?: boolean;
+  externalDraggingTabId?: string | null;
+  externalDragSourcePaneId?: string | null;
+  externalDragHoverTarget?: DragHoverTarget | null;
+  onExternalViewportMount?: (paneId: string, element: HTMLDivElement | null) => void;
   tabs: TerminalTab[];
   paneTree: TerminalPaneNode;
   leaves: TerminalPaneLeaf[];
@@ -115,30 +112,7 @@ export interface TerminalPaneStageProps {
   onHidePanel?: () => void;
 }
 
-export interface TerminalWorkspaceProps extends TerminalPaneStageProps {
-  containerRef: RefObject<HTMLDivElement | null>;
-  isSidebarOpen: boolean;
-  leftWidth: number;
-  activeTabId: string | null;
-  onToggleSidebar: () => void;
-  onStartDragging: (event: ReactMouseEvent | ReactTouchEvent) => void;
-}
-
-const Divider = ({
-  onMouseDown,
-}: {
-  onMouseDown: (event: ReactMouseEvent | ReactTouchEvent) => void;
-}) => (
-  <div
-    className="km-terminal-divider relative z-[1] h-full w-1.5 flex-[0_0_6px] cursor-col-resize bg-[#141414]/80 transition-colors hover:bg-neutral-700"
-    onMouseDown={onMouseDown}
-    onTouchStart={onMouseDown}
-    role="separator"
-    aria-orientation="vertical"
-  />
-);
-
-const computeDropZoneForBody = (
+export const computeDropZoneForBody = (
   rect: DOMRect,
   clientX: number,
   clientY: number,
@@ -164,18 +138,30 @@ const computeDropZoneForBody = (
   return "bottom";
 };
 
-const resolveHoverTargetAtPoint = (
+export const resolveHoverTargetAtPoint = (
   clientX: number,
   clientY: number,
   dragSourcePaneId: string | null,
   draggingTabId: string | null,
   scopeRoot: HTMLElement | null,
+  ignoreWindowId: string | null = null,
 ): DragHoverTarget | null => {
   const elements = document.elementsFromPoint(clientX, clientY);
 
   for (const el of elements) {
-    if (!(el instanceof HTMLElement)) continue;
+    if (!(el instanceof Element)) continue;
     if (scopeRoot && !scopeRoot.contains(el)) continue;
+
+    // When dragging the sole tab of a window, let drop hit-testing pass straight through that window
+    // so users can effortlessly merge/split it into any terminal window underneath!
+    if (ignoreWindowId) {
+      const ownerWin = el.closest<HTMLElement>("[data-desktop-window]");
+      if (ownerWin && ownerWin.dataset.desktopWindow === ignoreWindowId) continue;
+    }
+
+    // Stop descending once we hit a different desktop window or overlay covering lower panes
+    const detachZone = el.closest<HTMLElement>("[data-terminal-detach-zone]");
+    if (detachZone) return null;
 
     const tabBarEl = el.closest<HTMLElement>("[data-pane-tabbar]");
     if (tabBarEl && (!scopeRoot || scopeRoot.contains(tabBarEl))) {
@@ -202,6 +188,7 @@ const resolveHoverTargetAtPoint = (
       }
 
       return {
+        windowId: tabBarEl.dataset.windowId,
         paneId,
         zone: "tabbar",
         insertBeforeTabId,
@@ -220,7 +207,17 @@ const resolveHoverTargetAtPoint = (
         clientY,
         allowCenterMerge,
       );
-      return { paneId, zone };
+      return {
+        windowId: bodyEl.dataset.windowId,
+        paneId,
+        zone,
+      };
+    }
+
+    // If pointer is directly over a non-terminal desktop window, don't leak drop to panes underneath
+    const coveringWindow = el.closest<HTMLElement>("[data-desktop-window]");
+    if (coveringWindow && coveringWindow.dataset.windowApp !== "terminal") {
+      return null;
     }
   }
 
@@ -228,6 +225,14 @@ const resolveHoverTargetAtPoint = (
 };
 
 export const TerminalPaneStage = ({
+  windowId,
+  isWindowFocused = true,
+  externalDndContext = false,
+  externalSessionHost = false,
+  externalDraggingTabId = null,
+  externalDragSourcePaneId = null,
+  externalDragHoverTarget = null,
+  onExternalViewportMount,
   tabs,
   paneTree,
   leaves,
@@ -339,6 +344,10 @@ export const TerminalPaneStage = ({
 
   const handleViewportMount = useCallback(
     (paneId: string, element: HTMLDivElement | null) => {
+      if (externalSessionHost) {
+        onExternalViewportMount?.(paneId, element);
+        return;
+      }
       setViewportsByPane((current) => {
         if (current[paneId] === element) return current;
         const next = { ...current };
@@ -350,12 +359,12 @@ export const TerminalPaneStage = ({
         return next;
       });
     },
-    [],
+    [externalSessionHost, onExternalViewportMount],
   );
 
   useEffect(() => {
-    if (!draggingTabId) {
-      setDragHoverTarget(null);
+    if (externalDndContext || !draggingTabId) {
+      if (!externalDndContext) setDragHoverTarget(null);
       return;
     }
 
@@ -383,7 +392,7 @@ export const TerminalPaneStage = ({
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
     };
-  }, [dragSourcePaneId, draggingTabId]);
+  }, [dragSourcePaneId, draggingTabId, externalDndContext]);
 
   const resetDragState = useCallback(() => {
     setDraggingTabId(null);
@@ -474,85 +483,99 @@ export const TerminalPaneStage = ({
     </DragOverlay>
   );
 
+  const effectiveDraggingTabId = externalDndContext ? externalDraggingTabId : draggingTabId;
+  const effectiveDragSourcePaneId = externalDndContext ? externalDragSourcePaneId : dragSourcePaneId;
+  const effectiveDragHoverTarget = externalDndContext ? externalDragHoverTarget : dragHoverTarget;
+
+  const paneTreeContent = (
+    <TerminalPaneTree
+      windowId={windowId}
+      isWindowFocused={isWindowFocused}
+      node={paneTree}
+      activePaneId={activePaneId}
+      topRightPaneId={topRightPaneId}
+      hasMultiplePanes={leaves.length > 1}
+      hasBackground={hasBackground}
+      tabBarPosition={tabBarPosition}
+      singleServerMode={singleServerMode}
+      tabsById={tabsById}
+      clients={clients}
+      clientsLoading={clientsLoading}
+      editingTabId={editingTabId}
+      renameDraft={renameDraft}
+      serverMenuPaneId={serverMenuPaneId}
+      workbenchMenuPaneId={workbenchMenuPaneId}
+      resourceMonitorServers={resourceMonitorServers}
+      tabLatencies={tabLatencies}
+      tabShellInfo={tabShellInfo}
+      sessionsReady={sessionsReady}
+      draggingTabId={effectiveDraggingTabId}
+      dragSourcePaneId={effectiveDragSourcePaneId}
+      dragHoverTarget={effectiveDragHoverTarget}
+      searchOpen={searchOpen}
+      searchTerm={searchTerm}
+      searchResultIndex={searchResultIndex}
+      searchResultCount={searchResultCount}
+      searchCaseSensitive={searchCaseSensitive}
+      searchUseRegex={searchUseRegex}
+      onSearchTermChange={onSearchTermChange}
+      onFindNext={onFindNext}
+      onFindPrevious={onFindPrevious}
+      onToggleCaseSensitive={onToggleCaseSensitive}
+      onToggleUseRegex={onToggleUseRegex}
+      onCloseSearch={onCloseSearch}
+      onFocusPane={onFocusPane}
+      onActivateTab={onActivateTab}
+      onServerMenuOpenChange={onServerMenuOpenChange}
+      onWorkbenchMenuOpenChange={onWorkbenchMenuOpenChange}
+      onCreateSingleServerTab={onCreateSingleServerTab}
+      onOpenTerminalClient={onOpenTerminalClient}
+      onOpenWorkbenchClient={onOpenWorkbenchClient}
+      onStartRename={onStartRename}
+      onDraftChange={onDraftChange}
+      onCommitRename={onCommitRename}
+      onCancelRename={onCancelRename}
+      onDuplicate={onDuplicate}
+      onExportText={onExportText}
+      onFind={onFind}
+      onOpenFileManager={onOpenFileManager}
+      onOpenEditor={onOpenEditor}
+      onToggleResourceWindow={onToggleResourceWindow}
+      onColor={onColor}
+      onClose={onClose}
+      onSplitPane={onSplitPane}
+      onResizeSplit={onResizeSplit}
+      onResizeSplitEnd={onResizeSplitEnd}
+      onViewportMount={handleViewportMount}
+      onOpenSettings={onOpenSettings}
+      onHidePanel={onHidePanel}
+    />
+  );
+
   return (
     <div
       ref={stageRef}
       className="relative flex h-full min-h-0 w-full min-w-0 flex-1 overflow-hidden"
     >
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-        onDragCancel={resetDragState}
-      >
-        <TerminalPaneTree
-          node={paneTree}
-          activePaneId={activePaneId}
-          topRightPaneId={topRightPaneId}
-          hasMultiplePanes={leaves.length > 1}
-          hasBackground={hasBackground}
-          tabBarPosition={tabBarPosition}
-          singleServerMode={singleServerMode}
-          tabsById={tabsById}
-          clients={clients}
-          clientsLoading={clientsLoading}
-          editingTabId={editingTabId}
-          renameDraft={renameDraft}
-          serverMenuPaneId={serverMenuPaneId}
-          workbenchMenuPaneId={workbenchMenuPaneId}
-          resourceMonitorServers={resourceMonitorServers}
-          tabLatencies={tabLatencies}
-          tabShellInfo={tabShellInfo}
-          sessionsReady={sessionsReady}
-          draggingTabId={draggingTabId}
-          dragSourcePaneId={dragSourcePaneId}
-          dragHoverTarget={dragHoverTarget}
-          searchOpen={searchOpen}
-          searchTerm={searchTerm}
-          searchResultIndex={searchResultIndex}
-          searchResultCount={searchResultCount}
-          searchCaseSensitive={searchCaseSensitive}
-          searchUseRegex={searchUseRegex}
-          onSearchTermChange={onSearchTermChange}
-          onFindNext={onFindNext}
-          onFindPrevious={onFindPrevious}
-          onToggleCaseSensitive={onToggleCaseSensitive}
-          onToggleUseRegex={onToggleUseRegex}
-          onCloseSearch={onCloseSearch}
-          onFocusPane={onFocusPane}
-          onActivateTab={onActivateTab}
-          onServerMenuOpenChange={onServerMenuOpenChange}
-          onWorkbenchMenuOpenChange={onWorkbenchMenuOpenChange}
-          onCreateSingleServerTab={onCreateSingleServerTab}
-          onOpenTerminalClient={onOpenTerminalClient}
-          onOpenWorkbenchClient={onOpenWorkbenchClient}
-          onStartRename={onStartRename}
-          onDraftChange={onDraftChange}
-          onCommitRename={onCommitRename}
-          onCancelRename={onCancelRename}
-          onDuplicate={onDuplicate}
-          onExportText={onExportText}
-          onFind={onFind}
-          onOpenFileManager={onOpenFileManager}
-          onOpenEditor={onOpenEditor}
-          onToggleResourceWindow={onToggleResourceWindow}
-          onColor={onColor}
-          onClose={onClose}
-          onSplitPane={onSplitPane}
-          onResizeSplit={onResizeSplit}
-          onResizeSplitEnd={onResizeSplitEnd}
-          onViewportMount={handleViewportMount}
-          onOpenSettings={onOpenSettings}
-          onHidePanel={onHidePanel}
-        />
+      {externalDndContext ? (
+        paneTreeContent
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={resetDragState}
+        >
+          {paneTreeContent}
 
-        {typeof document !== "undefined"
-          ? createPortal(dragOverlayContent, document.body)
-          : dragOverlayContent}
-      </DndContext>
+          {typeof document !== "undefined"
+            ? createPortal(dragOverlayContent, document.body)
+            : dragOverlayContent}
+        </DndContext>
+      )}
 
-      {sessionsReady &&
+      {!externalSessionHost && sessionsReady &&
         tabs.map((tab) => {
           const ownerLeaf = tabOwnerLeafByTabId.get(tab.id);
           const isPaneActiveTab = ownerLeaf?.activeTabId === tab.id;
@@ -591,109 +614,3 @@ export const TerminalPaneStage = ({
     </div>
   );
 };
-
-const TerminalWorkspace = ({
-  containerRef,
-  isSidebarOpen,
-  leftWidth,
-  activeTabId,
-  onToggleSidebar,
-  onStartDragging,
-  ...stageProps
-}: TerminalWorkspaceProps) => {
-  const { t } = useTranslation();
-  const { tabs, clients, terminalSettings } = stageProps;
-
-  const activeTab = useMemo(
-    () => (activeTabId ? tabs.find((tab) => tab.id === activeTabId) : undefined),
-    [activeTabId, tabs],
-  );
-  const activeClient = useMemo(
-    () =>
-      activeTab
-        ? clients.find((client) => client.uuid === activeTab.uuid)
-        : undefined,
-    [activeTab, clients],
-  );
-  const activeServerName =
-    activeClient?.name || activeTab?.title || activeTab?.uuid || "";
-  const activeShellInfo = activeTabId
-    ? stageProps.tabShellInfo?.[activeTabId]
-    : undefined;
-  const backgroundUrl = terminalSettings.backgroundUrl.trim();
-  const hasBackground = Boolean(backgroundUrl);
-
-  return (
-    <div
-      ref={containerRef}
-      className="km-terminal-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[#000000]"
-    >
-      {hasBackground && (
-        <TerminalBackgroundMedia
-          url={backgroundUrl}
-          offsetX={terminalSettings.backgroundOffsetX}
-          offsetY={terminalSettings.backgroundOffsetY}
-          scale={terminalSettings.backgroundScale}
-          opacity={terminalSettings.backgroundOpacity}
-          blur={terminalSettings.backgroundBlur}
-        />
-      )}
-      <div
-        className="km-terminal-main relative z-[1] flex h-full min-h-0 min-w-[300px] flex-[0_0_auto] overflow-hidden max-[640px]:min-w-0"
-        style={{
-          width: isSidebarOpen ? `${leftWidth}px` : "100%",
-        }}
-      >
-        <TerminalPaneStage {...stageProps} hasBackground={hasBackground} />
-        <motion.button
-          type="button"
-          whileTap={CONTROL_MOTION.tap}
-          transition={CONTROL_MOTION.transition}
-          className="km-terminal-sidebar-toggle absolute right-0 top-1/2 z-30 flex h-[48px] w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-l-[5px] border-0 bg-[#2b2b2b] text-neutral-400 transition-colors hover:bg-[#383838] hover:text-white"
-          onClick={onToggleSidebar}
-          aria-label={
-            isSidebarOpen
-              ? t("common.close", "Close")
-              : t("file_manager.title", "File Manager")
-          }
-          title={
-            isSidebarOpen
-              ? t("common.close", "Close")
-              : t("file_manager.title", "File Manager")
-          }
-        >
-          {isSidebarOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-        </motion.button>
-      </div>
-      {isSidebarOpen && <Divider onMouseDown={onStartDragging} />}
-      {/*
-        文件栏始终挂载、收起时只隐藏（与原实现一致）：用 AnimatePresence 卸载会让
-        FileManagerPanel 每次打开都重新拉目录、丢失当前路径与展开状态。
-        surface 层：打开时从右侧轻推入；同一个元素用 animate 驱动，快速开合可被打断。
-      */}
-      <motion.aside
-        initial={false}
-        animate={isSidebarOpen ? { opacity: 1, x: 0 } : { opacity: 0, x: 16 }}
-        transition={{ x: MOTION_SPRING.soft, opacity: MOTION_TRANSITION.fade }}
-        className={`${
-          isSidebarOpen
-            ? "relative z-[1] flex h-full min-w-[300px] flex-1 flex-col overflow-hidden border-l border-white/[0.08] bg-[#121212]/58 backdrop-blur-[6px] max-[640px]:min-w-[220px]"
-            : "hidden"
-        }`}
-      >
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <FileManagerPanel
-            uuid={activeTab?.uuid ?? null}
-            open={isSidebarOpen}
-            initialCwd={activeShellInfo?.cwd}
-            serverName={activeServerName}
-            serverOs={activeClient?.os}
-            terminalSettings={terminalSettings}
-          />
-        </div>
-      </motion.aside>
-    </div>
-  );
-};
-
-export default TerminalWorkspace;

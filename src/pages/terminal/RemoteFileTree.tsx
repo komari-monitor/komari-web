@@ -1,4 +1,3 @@
-import Loading from "@/components/loading";
 import type {
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -20,6 +19,7 @@ import {
   FolderPlus,
   KeyRound,
   Link2,
+  Loader2,
   Pencil,
   RefreshCw,
   Scissors,
@@ -1434,7 +1434,9 @@ export const RemoteFileTree = forwardRef<RemoteFileTreeHandle, RemoteFileTreePro
             </span>
           )}
           {/* 已有子项的刷新才显示行内转圈；第一次展开由下方占位行骨架表示 */}
-          {isLoading && children[normalizedPath] !== undefined && <span className="ml-1 shrink-0"><Loading compact /></span>}
+          {isLoading && children[normalizedPath] !== undefined && (
+            <Loader2 size={12} className="ml-1 shrink-0 animate-spin text-[#55a7e0]" />
+          )}
         </PressableButton>
         {file.is_dir && (
           // content 层：目录展开用高度弹簧，收起时保留当前速度顺势转向

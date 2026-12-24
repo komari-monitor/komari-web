@@ -23,6 +23,7 @@ interface MonacoCodeEditorProps {
   language: string;
   value: string;
   fontFamily: string;
+  fontSize?: number;
   showMinimap: boolean;
   tabSize: number;
   wordWrap: boolean;
@@ -43,6 +44,7 @@ const MonacoCodeEditor = forwardRef<MonacoEditorHandle, MonacoCodeEditorProps>(
       language,
       value,
       fontFamily,
+      fontSize = 14,
       showMinimap,
       tabSize,
       wordWrap,
@@ -191,6 +193,21 @@ const MonacoCodeEditor = forwardRef<MonacoEditorHandle, MonacoCodeEditorProps>(
       [applyLanguage, initialRevealLine, language, readState],
     );
 
+    // Keep shared Monaco models synchronized without triggering redundant change echoes.
+    useEffect(() => {
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!editor || !model || model.isDisposed()) return;
+      if (model.uri.toString() !== monaco.Uri.parse(modelPath).toString()) return;
+      if (model.getValue() !== value) {
+        const position = editor.getPosition();
+        model.setValue(value);
+        if (position) {
+          editor.setPosition(position);
+        }
+      }
+    }, [modelPath, value]);
+
     return (
       <Editor
         height="100%"
@@ -204,8 +221,8 @@ const MonacoCodeEditor = forwardRef<MonacoEditorHandle, MonacoCodeEditorProps>(
         options={{
           automaticLayout: true,
           fontFamily,
-          fontSize: 14,
-          lineHeight: 21,
+          fontSize,
+          lineHeight: Math.round(fontSize * 1.5),
           minimap: { enabled: showMinimap, renderCharacters: false, maxColumn: 100 },
           overviewRulerBorder: false,
           padding: { top: 8 },

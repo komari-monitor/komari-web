@@ -57,10 +57,11 @@ export function FileContextMenu({ open, position, items, onOpenChange }: FileCon
     if (!open || !position || !menuRef.current) return;
     // 用未变换的布局尺寸测宽高：进场动画里的 scale 不会影响落位计算
     const { offsetWidth, offsetHeight } = menuRef.current;
-    setCoords({
-      x: Math.max(4, Math.min(position.x, window.innerWidth - offsetWidth - 4)),
-      y: Math.max(4, Math.min(position.y, window.innerHeight - offsetHeight - 4)),
-    });
+    const nextX = Math.max(4, Math.min(position.x, window.innerWidth - offsetWidth - 4));
+    const nextY = Math.max(4, Math.min(position.y, window.innerHeight - offsetHeight - 4));
+    setCoords((prev) =>
+      prev && prev.x === nextX && prev.y === nextY ? prev : { x: nextX, y: nextY },
+    );
   }, [items, open, position]);
 
   return (

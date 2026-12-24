@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, FileText, FolderSearch, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, FolderSearch, Loader2, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import Loading from "@/components/loading";
 import { AnimatedNumber } from "@/components/motion";
 import { FileTypeIcon } from "./fileIcons";
 import {
@@ -249,7 +248,7 @@ export function WorkbenchSearchPanel({
             onClick={() => void runSearch()}
             className="inline-flex h-6 items-center gap-1 rounded-[4px] border-0 bg-[#007acc] px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-[#168ad8] disabled:opacity-40"
           >
-            {searching ? <Loading compact /> : <Search size={11} />}
+            {searching ? <Loader2 size={11} className="animate-spin" /> : <Search size={11} />}
             {t("file_manager.search", "Search")}
           </button>
         </div>
@@ -284,8 +283,9 @@ export function WorkbenchSearchPanel({
 
       <div className="min-h-0 flex-1 overflow-auto p-1">
         {searching && !result ? (
-          <div className="flex items-center justify-center py-8">
-            <Loading compact />
+          <div className="flex items-center justify-center gap-2 py-8 text-xs text-neutral-400">
+            <Loader2 size={14} className="animate-spin text-[#55a7e0]" />
+            <span>{t("loading", "Loading...")}</span>
           </div>
         ) : !result ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs text-neutral-500">

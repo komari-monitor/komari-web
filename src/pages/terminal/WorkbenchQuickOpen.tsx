@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, Code2, CornerDownLeft, Hash, Search } from "lucide-react";
+import { ArrowRight, Code2, CornerDownLeft, Hash, Loader2, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import Loading from "@/components/loading";
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING } from "@/lib/motion";
 import { FileTypeIcon } from "./fileIcons";
 import {
@@ -423,7 +422,7 @@ export function WorkbenchQuickOpen({
                 )}
                 className="min-w-0 flex-1 border-0 bg-transparent text-sm text-white placeholder-neutral-500 outline-none"
               />
-              {remoteLoading && <Loading compact />}
+              {remoteLoading && <Loader2 size={14} className="shrink-0 animate-spin text-[#55a7e0]" />}
             </div>
 
             <div

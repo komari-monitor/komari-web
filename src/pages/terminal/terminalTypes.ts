@@ -15,6 +15,7 @@ export interface TerminalTab {
   customTitle?: boolean;
   color: string | null;
   requestId?: string;
+  initialCwd?: string;
 }
 
 export const formatTabTitle = (
@@ -79,10 +80,12 @@ export const createTab = (
   title = client.name,
   fallbackTitle = "Server",
   requestId?: string,
+  initialCwd?: string,
 ): TerminalTab => ({
   id: createTabId(),
   uuid: client.uuid,
   title: title || client.name || fallbackTitle,
   color: null,
   ...(requestId ? { requestId } : {}),
+  ...(initialCwd ? { initialCwd } : {}),
 });

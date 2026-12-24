@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Ellipsis, Folder, Pencil, Search } from "lucide-react";
+import { ChevronRight, Ellipsis, Folder, Loader2, Pencil, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import Loading from "@/components/loading";
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING } from "@/lib/motion";
 import { FileTypeIcon } from "./fileIcons";
 import { buildBreadcrumbSegments, type BreadcrumbSegment } from "./fileBrowserUtils";
@@ -420,8 +419,9 @@ export function PathBreadcrumbs({
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto p-1">
                       {siblingLoading ? (
-                        <div className="flex items-center justify-center py-4">
-                          <Loading compact />
+                        <div className="flex items-center justify-center gap-1.5 py-4 text-xs text-neutral-400">
+                          <Loader2 size={13} className="animate-spin text-[#55a7e0]" />
+                          <span>{t("loading", "Loading...")}</span>
                         </div>
                       ) : filteredSiblings.length === 0 ? (
                         <div className="px-2 py-3 text-center text-xs text-neutral-500">

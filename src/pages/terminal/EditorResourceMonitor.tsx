@@ -1,38 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowDown, ArrowUp, Gauge } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MOTION_SPRING } from "@/lib/motion";
 import { useNodeList } from "@/contexts/NodeListContext";
-import { useRPC2Call } from "@/contexts/RPC2Context";
 import { getOSImage } from "@/utils/osImageHelper";
 import { formatBytes } from "@/utils/unitHelper";
-
-interface RawLatestStatus {
-  online?: boolean;
-  cpu?: number;
-  ram?: number;
-  disk?: number;
-  net_in?: number;
-  net_out?: number;
-}
-
-interface ResourceSample {
-  online: boolean;
-  cpuUsage: number;
-  ramUsed: number;
-  diskUsed: number;
-  networkDown: number;
-  networkUp: number;
-}
-
-const RESOURCE_UPDATE_INTERVAL_MS = 2000;
-
-const normalizePercent = (value: number) =>
-  Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
-
-const usagePercent = (used: number, total: number) =>
-  total > 0 ? normalizePercent((used / total) * 100) : 0;
+import {
+  normalizePercent,
+  usagePercent,
+  useSharedResourceStatuses,
+} from "./desktop/resourceStatusStore";
 
 const usageColor = (percent: number) => {
   if (percent >= 90) return "#dc143c";
@@ -76,60 +54,15 @@ interface EditorResourceMonitorProps {
 
 const EditorResourceMonitor = ({ uuid }: EditorResourceMonitorProps) => {
   const { t } = useTranslation();
-  const { call } = useRPC2Call();
   const { nodeList } = useNodeList(false) ?? { nodeList: [] };
-  const [sample, setSample] = useState<ResourceSample | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const resourceSnapshot = useSharedResourceStatuses(Boolean(uuid));
+  const sample = uuid ? resourceSnapshot.samples[uuid] ?? null : null;
+  const loadError = resourceSnapshot.error;
 
   const node = useMemo(
     () => (nodeList ?? []).find((item) => item.uuid === uuid),
     [nodeList, uuid],
   );
-
-  useEffect(() => {
-    if (!uuid) return;
-
-    let stopped = false;
-    let running = false;
-    let requestSequence = 0;
-
-    const refresh = async () => {
-      if (running || document.hidden) return;
-      running = true;
-      const sequence = ++requestSequence;
-
-      try {
-        const result = await call<
-          Record<string, never>,
-          Record<string, RawLatestStatus>
-        >("common:getNodesLatestStatus");
-        if (stopped || sequence !== requestSequence) return;
-
-        const record = result?.[uuid];
-        setSample({
-          online: record?.online === true,
-          cpuUsage: normalizePercent(record?.cpu ?? 0),
-          ramUsed: record?.ram ?? 0,
-          diskUsed: record?.disk ?? 0,
-          networkDown: record?.net_in ?? 0,
-          networkUp: record?.net_out ?? 0,
-        });
-        setLoadError(false);
-      } catch {
-        if (!stopped && sequence === requestSequence) setLoadError(true);
-      } finally {
-        running = false;
-      }
-    };
-
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), RESOURCE_UPDATE_INTERVAL_MS);
-
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [call, uuid]);
 
   return (
     <section className="shrink-0 border-t border-white/[0.08] bg-transparent" aria-label={t("terminal.resource_monitor.title", "资源小窗")}>

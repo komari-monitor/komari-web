@@ -1,4 +1,3 @@
-import Loading from "@/components/loading";
 import {
   Fragment,
   useCallback,
@@ -16,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  Loader2,
   Plus,
   Server,
   Settings,
@@ -65,10 +65,12 @@ import {
 } from "./terminalTypes";
 
 export interface TerminalTabBarProps {
+  windowId?: string;
   paneId: string;
   position?: "top" | "right";
   singleServerMode?: boolean;
   isFocusedPane?: boolean;
+  isWindowFocused?: boolean;
   hasMultiplePanes?: boolean;
   hasBackground?: boolean;
   isDraggingTab?: boolean;
@@ -110,10 +112,12 @@ export interface TerminalTabBarProps {
 }
 
 interface SortableTabItemProps {
+  windowId?: string;
   paneId: string;
   orientation: "horizontal" | "vertical";
   reducedMotion: boolean;
   isFocusedPane: boolean;
+  isWindowFocused: boolean;
   hasBackground: boolean;
   freezeSortTransform: boolean;
   tab: TerminalTab;
@@ -153,10 +157,12 @@ interface SortableTabItemProps {
 const VERTICAL_TAB_HEIGHT = 28;
 
 const SortableTabItem = ({
+  windowId,
   paneId,
   orientation,
   reducedMotion,
   isFocusedPane,
+  isWindowFocused,
   hasBackground,
   freezeSortTransform,
   tab,
@@ -204,6 +210,7 @@ const SortableTabItem = ({
     disabled: editingTabId === tab.id,
     data: {
       type: "terminal-tab",
+      windowId,
       paneId,
       tabId: tab.id,
     },
@@ -228,6 +235,7 @@ const SortableTabItem = ({
     <motion.div
       ref={setNodeRef}
       style={style}
+      data-window-id={windowId}
       data-pane-id={paneId}
       data-tab-id={tab.id}
       initial={isVertical ? { height: 0, opacity: 0 } : { width: 0, opacity: 0 }}
@@ -311,7 +319,7 @@ const SortableTabItem = ({
         hasBackground={hasBackground}
         orientation={orientation}
         showShortcutHint={!isVertical}
-        showGuideTarget={!isVertical && isActive && isFocusedPane}
+        showGuideTarget={!isVertical && isActive && isFocusedPane && isWindowFocused}
         editing={editingTabId === tab.id}
         draft={renameDraft}
         onActivate={() => onActivate(tab.id)}
@@ -326,10 +334,12 @@ const SortableTabItem = ({
 };
 
 const TerminalTabBar = ({
+  windowId,
   paneId,
   position = "top",
   singleServerMode = false,
   isFocusedPane = true,
+  isWindowFocused = true,
   hasMultiplePanes = false,
   hasBackground = false,
   isDraggingTab = false,
@@ -556,6 +566,7 @@ const TerminalTabBar = ({
     return (
       <div
         ref={tabBarRef}
+        data-window-id={windowId}
         data-pane-tabbar={paneId}
         data-pane-tabbar-orientation="vertical"
         onPointerDownCapture={handlePointerDownCapture}
@@ -626,10 +637,12 @@ const TerminalTabBar = ({
                 return (
                   <SortableTabItem
                     key={tab.id}
+                    windowId={windowId}
                     paneId={paneId}
                     orientation="vertical"
                     reducedMotion={reducedMotion}
                     isFocusedPane={isFocusedPane}
+                    isWindowFocused={isWindowFocused}
                     hasBackground={hasBackground}
                     freezeSortTransform={freezeSortTransform}
                     tab={tab}
@@ -678,6 +691,7 @@ const TerminalTabBar = ({
   return (
     <div
       ref={tabBarRef}
+      data-window-id={windowId}
       data-pane-tabbar={paneId}
       data-pane-tabbar-orientation="horizontal"
       onPointerDownCapture={handlePointerDownCapture}
@@ -743,10 +757,12 @@ const TerminalTabBar = ({
                     />
                   )}
                   <SortableTabItem
+                    windowId={windowId}
                     paneId={paneId}
                     orientation="horizontal"
                     reducedMotion={reducedMotion}
                     isFocusedPane={isFocusedPane}
+                    isWindowFocused={isWindowFocused}
                     hasBackground={hasBackground}
                     freezeSortTransform={freezeSortTransform}
                     tab={tab}
@@ -852,8 +868,9 @@ const TerminalTabBar = ({
                   className="min-w-[260px] !border-neutral-800 !bg-[#161616] !text-neutral-200 backdrop-blur-md"
                 >
                   {clientsLoading ? (
-                    <DropdownMenuItem disabled>
-                      <Loading compact />
+                    <DropdownMenuItem disabled className="flex items-center gap-2 text-xs text-neutral-400">
+                      <Loader2 size={13} className="animate-spin text-[#55a7e0]" />
+                      <span>{t("loading", "Loading...")}</span>
                     </DropdownMenuItem>
                   ) : clients.length === 0 ? (
                     <DropdownMenuItem disabled>
@@ -919,8 +936,9 @@ const TerminalTabBar = ({
                   className="min-w-[260px] !border-neutral-800 !bg-[#161616] !text-neutral-200 backdrop-blur-md"
                 >
                   {clientsLoading ? (
-                    <DropdownMenuItem disabled>
-                      <Loading compact />
+                    <DropdownMenuItem disabled className="flex items-center gap-2 text-xs text-neutral-400">
+                      <Loader2 size={13} className="animate-spin text-[#55a7e0]" />
+                      <span>{t("loading", "Loading...")}</span>
                     </DropdownMenuItem>
                   ) : clients.length === 0 ? (
                     <DropdownMenuItem disabled>

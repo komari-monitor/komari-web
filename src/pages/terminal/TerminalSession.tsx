@@ -31,6 +31,7 @@ export interface TerminalSessionApi {
   terminal: Terminal;
   searchAddon: SearchAddon;
   send: (data: string | Uint8Array) => void;
+  paste: (text: string) => void;
   fit: () => void;
   exportText: () => string;
 }
@@ -39,6 +40,7 @@ interface TerminalSessionProps {
   uuid: string;
   active: boolean;
   initialRequestId?: string;
+  initialCwd?: string;
   fontFamily?: string;
   fontSize?: number;
   convertEol?: boolean;
@@ -77,6 +79,7 @@ const TerminalSession = ({
   uuid,
   active,
   initialRequestId,
+  initialCwd,
   fontFamily = DEFAULT_TERMINAL_OPTIONS.fontFamily,
   fontSize = DEFAULT_TERMINAL_OPTIONS.fontSize,
   convertEol = DEFAULT_TERMINAL_OPTIONS.convertEol,
@@ -93,6 +96,7 @@ const TerminalSession = ({
 }: TerminalSessionProps) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
+  const initialCwdRef = useRef(initialCwd);
   const shellIntegrationRef = useRef(shellIntegration);
   const sessionRetentionMinutesRef = useRef(
     clampTerminalSessionRetentionMinutes(sessionRetentionMinutes),
@@ -761,6 +765,9 @@ const TerminalSession = ({
           "keepalive_seconds",
           String(sessionRetentionMinutesRef.current * 60),
         );
+        if (initialCwdRef.current?.trim()) {
+          params.set("cwd", initialCwdRef.current.trim());
+        }
       }
       params.set("client_id", clientId);
       const query = params.toString();
@@ -970,6 +977,7 @@ const TerminalSession = ({
       terminal: term,
       searchAddon,
       send,
+      paste: pasteText,
       fit: () => fit(false),
       exportText,
     };

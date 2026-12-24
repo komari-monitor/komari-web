@@ -1,4 +1,3 @@
-import Loading from "@/components/loading";
 import { DropdownMenu } from "@radix-ui/themes";
 import {
   DndContext,
@@ -17,6 +16,7 @@ import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 import {
   ArrowUpDown,
+  ArrowUpRight,
   Braces,
   ChevronDown,
   ChevronRight,
@@ -33,8 +33,10 @@ import {
   Files,
   FileText,
   Filter,
+  FolderOpen,
   FolderPlus,
   ListTree,
+  Loader2,
   Maximize2,
   Minimize2,
   PanelLeftClose,
@@ -61,6 +63,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -120,7 +123,21 @@ import {
   type RemoteTextEncoding,
 } from "./fileManagerApi";
 import type { MonacoEditorHandle } from "./MonacoCodeEditor";
-import { disposeMonacoModelsIfLoaded, preloadMonacoEditor } from "./preloadWorkbench";
+import { preloadMonacoEditor } from "./preloadWorkbench";
+import type { DesktopShortcut } from "./desktop/desktopIconLayout";
+import {
+  acquireSharedBuffer,
+  emitFileMutation,
+  getBufferHolderCount,
+  getSharedBuffer,
+  hasAnyDirtySharedBuffer,
+  releaseSharedBuffer,
+  subscribeAllBuffers,
+  subscribeFileMutations,
+  updateSharedBuffer,
+  type FileMutationEvent,
+} from "./desktop/editorBufferStore";
+import type { DesktopPreferences } from "./desktop/desktopTypes";
 
 const LazyMonacoCodeEditor = lazy(preloadMonacoEditor);
 
@@ -148,6 +165,14 @@ interface OutlineItem {
   level: number;
 }
 
+export interface EditorOpenRequest {
+  id: string;
+  file: RemoteFileInfo | null;
+  files?: RemoteFileInfo[];
+  line?: number;
+  directory?: string | null;
+}
+
 interface FileEditorDialogProps {
   open: boolean;
   uuid: string;
@@ -163,6 +188,21 @@ interface FileEditorDialogProps {
   onOpenChange: (open: boolean) => void;
   onSaved?: () => void;
   onChanged?: () => void;
+  /** Desktop window mode props */
+  windowMode?: boolean;
+  windowId?: string;
+  isFocusedWindow?: boolean;
+  desktopPrefs?: DesktopPreferences;
+  openRequest?: EditorOpenRequest | null;
+  onTitleChange?: (info: {
+    title: string;
+    subtitle: string;
+    dirty: boolean;
+    activePath: string | null;
+  }) => void;
+  onCloseRequestReady?: (fn: () => void) => void;
+  onCreateShortcut?: (shortcut: Omit<DesktopShortcut, "id">) => void;
+  onFileMutated?: (event: FileMutationEvent) => void;
 }
 
 interface OutlineNode {
@@ -328,7 +368,7 @@ const EditorTabItem = ({
       title={document.path}
     >
       {loading ? (
-        <Loading compact />
+        <Loader2 size={13} className="shrink-0 animate-spin text-[#55a7e0]" />
       ) : document.kind === "error" ? (
         <Braces size={14} className="shrink-0 text-[#f48771]" />
       ) : document.kind === "too-large" ? (
@@ -515,8 +555,19 @@ const FileEditorDialog = ({
   onOpenChange,
   onSaved,
   onChanged,
+  windowMode = false,
+  windowId,
+  isFocusedWindow = true,
+  desktopPrefs,
+  openRequest = null,
+  onTitleChange,
+  onCloseRequestReady,
+  onCreateShortcut,
+  onFileMutated,
 }: FileEditorDialogProps) => {
   const { t } = useTranslation();
+  const autoHolderId = useId();
+  const holderId = windowId || `editor-dialog-${autoHolderId}`;
   const fileService = useRemoteFileService(uuid);
   const [loadedTerminalSettings, setLoadedTerminalSettings] = useState<TerminalSettings>(
     () => terminalSettingsProp ?? getCachedTerminalSettings(),
@@ -535,32 +586,74 @@ const FileEditorDialog = ({
   }, [open, terminalSettingsProp]);
   const resolvedSettings = terminalSettingsProp ?? loadedTerminalSettings;
   const fontFamily =
-    fontFamilyProp ?? resolvedSettings.fontFamily ?? DEFAULT_TERMINAL_FONT_FAMILY;
+    (desktopPrefs?.editorFontFamily?.trim() || "") ||
+    fontFamilyProp ||
+    resolvedSettings.fontFamily ||
+    DEFAULT_TERMINAL_FONT_FAMILY;
+  const editorFontSize = desktopPrefs?.editorFontSize ?? 14;
   const backgroundUrl = resolvedSettings.backgroundUrl.trim();
   const hasBackground = Boolean(backgroundUrl);
   const { uploadBlob: uploadEditorBlob } = useRemoteFileUpload(uuid, () => undefined, { silent: true });
-  const [documents, setDocuments] = useState<EditorDocument[]>([]);
+  const [openPaths, setOpenPaths] = useState<string[]>([]);
+  const [bufferTick, setBufferTick] = useState(0);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [pendingClose, setPendingClose] = useState<PendingClose>(null);
   const [pendingEncodingReopen, setPendingEncodingReopen] = useState<PendingEncodingReopen | null>(null);
   const [initialRevealDismissed, setInitialRevealDismissed] = useState(false);
   const [savingPaths, setSavingPaths] = useState<Set<string>>(new Set());
   const [fullscreen, setFullscreen] = useState(false);
-  const [showExplorer, setShowExplorer] = useState(true);
+  const [showExplorer, setShowExplorer] = useState(
+    () => (initialFile && windowMode ? false : desktopPrefs?.editorShowExplorer ?? true),
+  );
   const [sidebarView, setSidebarView] = useState<SidebarView>("explorer");
   const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
   const [showOpenEditors, setShowOpenEditors] = useState(true);
-  const [showHiddenFiles, setShowHiddenFiles] = useState(true);
-  const [treeSort, setTreeSort] = useState<FileSortConfig>({ field: "name", direction: "asc" });
+  const [showHiddenFiles, setShowHiddenFiles] = useState(
+    desktopPrefs?.filesShowHidden ?? true,
+  );
+  const [treeSort, setTreeSort] = useState<FileSortConfig>(() =>
+    desktopPrefs
+      ? { field: desktopPrefs.filesSortField, direction: desktopPrefs.filesSortDirection }
+      : { field: "name", direction: "asc" },
+  );
   const [treeFilterOpen, setTreeFilterOpen] = useState(false);
   const [treeFilter, setTreeFilter] = useState("");
   const [recentFiles, setRecentFiles] = useState<string[]>(() => loadRecentFiles(uuid));
-  const [showOutline, setShowOutline] = useState(true);
+  const [showOutline, setShowOutline] = useState(
+    desktopPrefs?.editorShowOutline ?? true,
+  );
   const [outlineFilter, setOutlineFilter] = useState("");
   const [outlineCollapsed, setOutlineCollapsed] = useState<Set<string>>(new Set());
-  const [showMinimap, setShowMinimap] = useState(true);
-  const [wordWrap, setWordWrap] = useState(false);
-  const [tabSize, setTabSize] = useState(2);
+  const [showMinimap, setShowMinimap] = useState(
+    desktopPrefs?.editorShowMinimap ?? true,
+  );
+  const [wordWrap, setWordWrap] = useState(
+    desktopPrefs?.editorWordWrap ?? false,
+  );
+  const [tabSize, setTabSize] = useState<number>(
+    desktopPrefs?.editorTabSize ?? 2,
+  );
+  const [containerWidth, setContainerWidth] = useState(1200);
+  const resolvedInitialRoot = normalizeRemotePath(
+    initialDirectory || desktopPrefs?.editorDefaultRootDir || "/",
+  );
+  const [activeDirectory, setActiveDirectory] = useState<string | null>(resolvedInitialRoot);
+  const [rootEditing, setRootEditing] = useState(false);
+  const [rootDraft, setRootDraft] = useState(resolvedInitialRoot);
+  const editorRootDir = normalizeRemotePath(activeDirectory || desktopPrefs?.editorDefaultRootDir || "/");
+
+  useEffect(() => {
+    setRootDraft(editorRootDir);
+  }, [editorRootDir]);
+
+  const commitRootDir = useCallback((raw: string) => {
+    const cleaned = raw.trim();
+    const next = cleaned ? normalizeRemotePath(cleaned) : "/";
+    setActiveDirectory(next);
+    setRootDraft(next);
+    setRootEditing(false);
+  }, []);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [tabContextPath, setTabContextPath] = useState<string | null>(null);
   const [textContextMenu, setTextContextMenu] = useState<ContextMenuPosition | null>(null);
   const [statusMenuKind, setStatusMenuKind] = useState<StatusMenuKind | null>(null);
@@ -601,13 +694,127 @@ const FileEditorDialog = ({
     }, 120);
     return () => window.clearTimeout(timer);
   }, [open]);
+  // Subscribe to shared editor buffers so edits/saves/renames sync across windows viewing the same path.
+  useEffect(() => {
+    return subscribeAllBuffers(() => {
+      setBufferTick((tick) => tick + 1);
+    });
+  }, []);
+
+  // Derive this window's document list from shared buffers + ordered local tab list.
+  const openPathsRef = useRef<string[]>([]);
+  openPathsRef.current = openPaths;
+  const documents = useMemo<EditorDocument[]>(() => {
+    void bufferTick;
+    const list: EditorDocument[] = [];
+    for (const path of openPaths) {
+      const buf = getSharedBuffer(uuid, path);
+      if (buf) {
+        list.push(buf);
+      }
+    }
+    return list;
+  }, [bufferTick, openPaths, uuid]);
+
+  // Compatibility setter that routes document mutations to shared buffers and local tab order.
+  const setDocuments = useCallback(
+    (
+      updater:
+        | EditorDocument[]
+        | ((current: EditorDocument[]) => EditorDocument[]),
+    ) => {
+      const currentDocs: EditorDocument[] = [];
+      for (const p of openPathsRef.current) {
+        const b = getSharedBuffer(uuid, p);
+        if (b) currentDocs.push(b);
+      }
+      const nextDocs = typeof updater === "function" ? updater(currentDocs) : updater;
+      const nextPaths = Array.from(new Set(nextDocs.map((d) => normalizeRemotePath(d.path))));
+
+      for (const doc of nextDocs) {
+        const normPath = normalizeRemotePath(doc.path);
+        const existing = getSharedBuffer(uuid, normPath);
+        if (!existing) {
+          acquireSharedBuffer(holderId, uuid, normPath, {
+            name: doc.name,
+            content: doc.content,
+            savedContent: doc.savedContent,
+            language: doc.language,
+            contentType: doc.contentType,
+            encoding: doc.encoding,
+            sourceBytes: doc.sourceBytes,
+            kind: doc.kind,
+            size: doc.size,
+            loading: doc.loading,
+            errorMessage: doc.errorMessage,
+          });
+        } else if (
+          existing.content !== doc.content ||
+          existing.savedContent !== doc.savedContent ||
+          existing.language !== doc.language ||
+          existing.contentType !== doc.contentType ||
+          existing.encoding !== doc.encoding ||
+          existing.sourceBytes !== doc.sourceBytes ||
+          existing.kind !== doc.kind ||
+          existing.size !== doc.size ||
+          existing.loading !== doc.loading ||
+          existing.errorMessage !== doc.errorMessage ||
+          existing.name !== doc.name
+        ) {
+          updateSharedBuffer(uuid, normPath, () => ({
+            ...existing,
+            name: doc.name,
+            content: doc.content,
+            savedContent: doc.savedContent,
+            language: doc.language,
+            contentType: doc.contentType,
+            encoding: doc.encoding,
+            sourceBytes: doc.sourceBytes,
+            kind: doc.kind,
+            size: doc.size,
+            loading: doc.loading,
+            errorMessage: doc.errorMessage,
+          }));
+        }
+      }
+
+      const prevOrder = openPathsRef.current;
+      const orderChanged =
+        prevOrder.length !== nextPaths.length ||
+        prevOrder.some((p, i) => p !== nextPaths[i]);
+      if (orderChanged) {
+        openPathsRef.current = nextPaths;
+        setOpenPaths(nextPaths);
+      }
+      setBufferTick((tick) => tick + 1);
+    },
+    [holderId, uuid],
+  );
+
+  // Release all shared buffer references held by this window when it truly unmounts.
+  // Also reset open guards so React StrictMode simulated unmount/remount cleanly re-opens files.
+  const uuidRef = useRef(uuid);
+  uuidRef.current = uuid;
+  const openedInitialRef = useRef("");
+  const lastOpenRequestIdRef = useRef<string | null>(null);
+  const openingPathsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const openingPaths = openingPathsRef.current;
+    return () => {
+      openedInitialRef.current = "";
+      lastOpenRequestIdRef.current = null;
+      openingPaths.clear();
+      for (const p of openPathsRef.current) {
+        releaseSharedBuffer(holderId, uuidRef.current, p);
+      }
+    };
+  }, [holderId]);
+
   const programmaticEditorValueRef = useRef<string | null>(null);
   const documentsRef = useRef<EditorDocument[]>([]);
   const activePathRef = useRef<string | null>(null);
-  const openingPathsRef = useRef<Set<string>>(new Set());
   const openModeRequestTokenRef = useRef<Map<string, number>>(new Map());
   const savingPathsRef = useRef<Set<string>>(new Set());
-  const openedInitialRef = useRef("");
   const openChangeRef = useRef(onOpenChange);
   const saveActiveRef = useRef<() => void>(() => {});
   const saveAllRef = useRef<() => void>(() => {});
@@ -684,7 +891,8 @@ const FileEditorDialog = ({
    * Guarded by a per-path monotonic token so switching viewer modes mid-flight drops stale reads.
    */
   const loadDocumentAsText = useCallback(
-    async (path: string, line = 1, targetKind: "text" | "html" = "text") => {
+    async (rawPath: string, line = 1, targetKind: "text" | "html" = "text") => {
+      const path = normalizeRemotePath(rawPath);
       const token = (openModeRequestTokenRef.current.get(path) ?? 0) + 1;
       openModeRequestTokenRef.current.set(path, token);
       try {
@@ -697,9 +905,10 @@ const FileEditorDialog = ({
         const content = decodeRemoteTextBytes(sourceBytes, encoding);
         setDocuments((current) =>
           current.map((item) =>
-            item.path === path
+            normalizeRemotePath(item.path) === path
               ? {
                   ...item,
+                  path,
                   content,
                   savedContent: content,
                   contentType: result.content_type,
@@ -714,7 +923,7 @@ const FileEditorDialog = ({
               : item,
           ),
         );
-        if (targetKind === "text" && activePathRef.current === path) {
+        if (targetKind === "text" && normalizeRemotePath(activePathRef.current ?? "") === path) {
           pendingRevealLineRef.current = line;
           window.setTimeout(() => {
             editorRef.current?.revealLine(line, 1);
@@ -731,9 +940,10 @@ const FileEditorDialog = ({
         const sizeLimitError = /exceeds.*limit|too large|too_big/i.test(message);
         setDocuments((current) =>
           current.map((item) =>
-            item.path === path
+            normalizeRemotePath(item.path) === path
               ? {
                   ...item,
+                  path,
                   kind: sizeLimitError ? "too-large" : "error",
                   loading: false,
                   errorMessage: message,
@@ -744,7 +954,7 @@ const FileEditorDialog = ({
         toast.error(message);
       }
     },
-    [fileService, t],
+    [fileService, setDocuments, t],
   );
 
   const openFile = useCallback(
@@ -762,22 +972,51 @@ const FileEditorDialog = ({
         }
         return;
       }
-      if (openingPathsRef.current.has(file.path)) return;
-      recordRecentFile(file.path);
-      const existing = documentsRef.current.find((document) => document.path === file.path);
-      if (existing) {
-        setActivePath(file.path);
+      const normalizedPath = normalizeRemotePath(file.path);
+      if (openingPathsRef.current.has(normalizedPath)) return;
+      recordRecentFile(normalizedPath);
+      const existingDoc = getSharedBuffer(uuid, normalizedPath);
+      const existingInWindow = openPathsRef.current.includes(normalizedPath) && Boolean(existingDoc);
+      if (existingInWindow) {
+        setActivePath(normalizedPath);
         pendingRevealLineRef.current = line;
         window.setTimeout(() => {
           editorRef.current?.revealLine(line, 1);
         }, 0);
         return;
       }
-      const maxPreviewSize = maxPreviewSizeForFile(file.path);
+
+      // If another editor window already holds this buffer open, reuse the shared buffer immediately!
+      const sharedExisting = getSharedBuffer(uuid, normalizedPath);
+      if (sharedExisting) {
+        acquireSharedBuffer(holderId, uuid, normalizedPath, {
+          name: sharedExisting.name,
+          content: sharedExisting.content,
+          savedContent: sharedExisting.savedContent,
+          language: sharedExisting.language,
+          contentType: sharedExisting.contentType,
+          encoding: sharedExisting.encoding,
+          sourceBytes: sharedExisting.sourceBytes,
+          kind: sharedExisting.kind,
+          size: sharedExisting.size,
+          loading: sharedExisting.loading,
+          errorMessage: sharedExisting.errorMessage,
+        });
+        setOpenPaths((current) =>
+          current.includes(normalizedPath) ? current : [...current, normalizedPath],
+        );
+        setActivePath(normalizedPath);
+        pendingRevealLineRef.current = line;
+        window.setTimeout(() => {
+          editorRef.current?.revealLine(line, 1);
+        }, 0);
+        return;
+      }
+      const maxPreviewSize = maxPreviewSizeForFile(normalizedPath);
       if (file.size > maxPreviewSize) {
         const document: EditorDocument = {
-          path: file.path,
-          name: file.name || remoteBasename(file.path),
+          path: normalizedPath,
+          name: file.name || remoteBasename(normalizedPath),
           content: "",
           savedContent: "",
           language: "plaintext",
@@ -786,18 +1025,22 @@ const FileEditorDialog = ({
           kind: "too-large",
           size: file.size,
         };
-        setDocuments((current) => [...current, document]);
-        setActivePath(document.path);
+        setDocuments((current) =>
+          current.some((item) => normalizeRemotePath(item.path) === normalizedPath)
+            ? current.map((item) => (normalizeRemotePath(item.path) === normalizedPath ? document : item))
+            : [...current, document],
+        );
+        setActivePath(normalizedPath);
         return;
       }
 
-      openingPathsRef.current.add(file.path);
+      openingPathsRef.current.add(normalizedPath);
       try {
-        const extensionKind = previewKindForFile(file.path);
+        const extensionKind = previewKindForFile(normalizedPath);
         if (extensionKind !== "text") {
           const document: EditorDocument = {
-            path: file.path,
-            name: file.name || remoteBasename(file.path),
+            path: normalizedPath,
+            name: file.name || remoteBasename(normalizedPath),
             content: "",
             savedContent: "",
             language: "plaintext",
@@ -806,32 +1049,40 @@ const FileEditorDialog = ({
             kind: extensionKind,
             size: file.size,
           };
-          setDocuments((current) => [...current, document]);
-          setActivePath(document.path);
+          setDocuments((current) =>
+            current.some((item) => normalizeRemotePath(item.path) === normalizedPath)
+              ? current.map((item) => (normalizeRemotePath(item.path) === normalizedPath ? document : item))
+              : [...current, document],
+          );
+          setActivePath(normalizedPath);
           return;
         }
 
         const placeholder: EditorDocument = {
-          path: file.path,
-          name: file.name || remoteBasename(file.path),
+          path: normalizedPath,
+          name: file.name || remoteBasename(normalizedPath),
           content: "",
           savedContent: "",
-          language: languageFromPath(file.path),
+          language: languageFromPath(normalizedPath),
           contentType: "",
           encoding: "utf-8",
           kind: "text",
           size: file.size,
           loading: true,
         };
-        setDocuments((current) => [...current, placeholder]);
-        setActivePath(placeholder.path);
+        setDocuments((current) =>
+          current.some((item) => normalizeRemotePath(item.path) === normalizedPath)
+            ? current.map((item) => (normalizeRemotePath(item.path) === normalizedPath ? placeholder : item))
+            : [...current, placeholder],
+        );
+        setActivePath(normalizedPath);
 
-        await loadDocumentAsText(file.path, line);
+        await loadDocumentAsText(normalizedPath, line);
       } finally {
-        openingPathsRef.current.delete(file.path);
+        openingPathsRef.current.delete(normalizedPath);
       }
     },
-    [fileService, loadDocumentAsText, recordRecentFile, t],
+    [fileService, holderId, loadDocumentAsText, recordRecentFile, setDocuments, t, uuid],
   );
 
   useEffect(() => {
@@ -849,14 +1100,143 @@ const FileEditorDialog = ({
     setInitialRevealDismissed(false);
   }, [initialFile?.path, open, uuid]);
 
+  // Sync live editor preference changes from Settings app
+  const prevPrefsRef = useRef(desktopPrefs);
   useEffect(() => {
-    if (!open || typeof window === "undefined") return;
+    const prev = prevPrefsRef.current;
+    prevPrefsRef.current = desktopPrefs;
+    if (!desktopPrefs || !prev) return;
+    if (prev.editorTabSize !== desktopPrefs.editorTabSize) {
+      setTabSize(desktopPrefs.editorTabSize);
+    }
+    if (prev.editorWordWrap !== desktopPrefs.editorWordWrap) {
+      setWordWrap(desktopPrefs.editorWordWrap);
+    }
+    if (prev.editorShowMinimap !== desktopPrefs.editorShowMinimap) {
+      setShowMinimap(desktopPrefs.editorShowMinimap);
+    }
+    if (prev.editorShowExplorer !== desktopPrefs.editorShowExplorer) {
+      setShowExplorer(desktopPrefs.editorShowExplorer);
+    }
+    if (prev.editorShowOutline !== desktopPrefs.editorShowOutline) {
+      setShowOutline(desktopPrefs.editorShowOutline);
+    }
+  }, [desktopPrefs]);
+
+  // Keep editor layout container-relative (instead of viewport breakpoints)
+  useEffect(() => {
+    const el = dockRowRef.current;
+    if (!el) return;
+    const measure = () => setContainerWidth(el.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [open]);
+
+  // Handle pushed open requests from File Manager (reusing existing editor window)
+  useEffect(() => {
+    if (!open || !openRequest || lastOpenRequestIdRef.current === openRequest.id) return;
+    lastOpenRequestIdRef.current = openRequest.id;
+    if (openRequest.directory) {
+      setActiveDirectory(openRequest.directory);
+    }
+    if (openRequest.files && openRequest.files.length > 0) {
+      for (const item of openRequest.files) {
+        if (!item.is_dir) {
+          void openFile(item, openRequest.line ?? 1);
+        }
+      }
+    } else if (openRequest.file) {
+      void openFile(openRequest.file, openRequest.line ?? 1);
+    }
+  }, [open, openFile, openRequest]);
+
+  // Sync window title, subtitle, and dirty status to desktop window frame (deduped via ref)
+  const onTitleChangeRef = useRef(onTitleChange);
+  onTitleChangeRef.current = onTitleChange;
+  const lastTitleSigRef = useRef("");
+  const currentEditorTitle = activeDocument?.name || t("file_manager.editor.title", "File editor");
+  const currentEditorSubtitle = activeDocument?.path || activeDirectory || serverName || uuid;
+  const currentEditorDirty = documents.some((doc) => doc.content !== doc.savedContent);
+
+  useEffect(() => {
+    if (!windowMode || !onTitleChangeRef.current) return;
+    const sig = `${currentEditorTitle}|${currentEditorSubtitle}|${currentEditorDirty ? 1 : 0}|${activePath ?? ""}`;
+    if (lastTitleSigRef.current === sig) return;
+    lastTitleSigRef.current = sig;
+    onTitleChangeRef.current({
+      title: currentEditorTitle,
+      subtitle: currentEditorSubtitle,
+      dirty: currentEditorDirty,
+      activePath,
+    });
+  }, [activePath, currentEditorDirty, currentEditorSubtitle, currentEditorTitle, windowMode]);
+
+  // Subscribe to cross-window file mutations on the same server
+  useEffect(() => {
+    return subscribeFileMutations((event) => {
+      if (event.uuid !== uuid) return;
+      if (event.type === "renamed") {
+        const normalizedSource = normalizeRemotePath(event.source);
+        const normalizedDestination = normalizeRemotePath(event.destination);
+        const sourcePrefix = normalizedSource.endsWith("/")
+          ? normalizedSource
+          : `${normalizedSource}/`;
+        setOpenPaths((current) => {
+          let changed = false;
+          const next = current.map((p) => {
+            if (p === normalizedSource || p.startsWith(sourcePrefix)) {
+              changed = true;
+              const suffix = p.slice(normalizedSource.length);
+              return normalizeRemotePath(`${normalizedDestination}${suffix}`);
+            }
+            return p;
+          });
+          return changed ? next : current;
+        });
+        setActivePath((active) => {
+          if (!active) return active;
+          if (active === normalizedSource || active.startsWith(sourcePrefix)) {
+            const suffix = active.slice(normalizedSource.length);
+            return normalizeRemotePath(`${normalizedDestination}${suffix}`);
+          }
+          return active;
+        });
+        treeRef.current?.refreshAll();
+      } else if (event.type === "removed") {
+        const normalizedRemoved = event.paths.map(normalizeRemotePath);
+        const prefixes = normalizedRemoved.map((p) => (p.endsWith("/") ? p : `${p}/`));
+        const matches = (target: string) =>
+          normalizedRemoved.includes(target) ||
+          prefixes.some((prefix) => target.startsWith(prefix));
+        setOpenPaths((current) => {
+          const next = current.filter((p) => !matches(p));
+          if (next.length !== current.length) {
+            setActivePath((active) => {
+              if (!active || !matches(active)) return active;
+              const idx = current.indexOf(active);
+              return next[Math.min(Math.max(idx, 0), next.length - 1)] ?? null;
+            });
+            return next;
+          }
+          return current;
+        });
+        treeRef.current?.refreshAll();
+      } else if (event.sourceWindowId !== holderId) {
+        treeRef.current?.refreshAll();
+      }
+    });
+  }, [holderId, uuid]);
+
+  useEffect(() => {
+    if (!open || windowMode || typeof window === "undefined") return;
     const root = window.document.documentElement;
     root.style.setProperty("--km-editor-font-family", fontFamily);
     return () => {
       root.style.removeProperty("--km-editor-font-family");
     };
-  }, [open, fontFamily]);
+  }, [open, fontFamily, windowMode]);
 
   const saveDocument = useCallback(
     async (path: string, encodingOverride?: RemoteTextEncoding) => {
@@ -897,6 +1277,8 @@ const FileEditorDialog = ({
               : item,
           ),
         );
+        emitFileMutation({ type: "saved", uuid, path, sourceWindowId: holderId });
+        onFileMutated?.({ type: "saved", uuid, path, sourceWindowId: holderId });
         onSaved?.();
         toast.success(t("file_manager.editor.saved", "File saved"));
         return true;
@@ -912,7 +1294,7 @@ const FileEditorDialog = ({
         });
       }
     },
-    [onSaved, t, uploadEditorBlob],
+    [holderId, onFileMutated, onSaved, setDocuments, t, uploadEditorBlob, uuid],
   );
 
   const saveActive = useCallback(async () => {
@@ -931,36 +1313,33 @@ const FileEditorDialog = ({
     return true;
   }, [saveDocument]);
 
-  const disposeDocumentModels = useCallback(
-    (paths: string[]) => {
-      disposeMonacoModelsIfLoaded(paths.map((path) => `${uuid}:${path}`));
-    },
-    [uuid],
-  );
-
   const closeDocumentsNow = useCallback((paths: string[]) => {
-    const pathSet = new Set(paths);
-    if (initialFile && pathSet.has(initialFile.path)) {
+    const pathSet = new Set(paths.map(normalizeRemotePath));
+    if (initialFile && pathSet.has(normalizeRemotePath(initialFile.path))) {
       setInitialRevealDismissed(true);
     }
-    for (const path of paths) {
+    for (const path of pathSet) {
       openModeRequestTokenRef.current.delete(path);
     }
-    const current = documentsRef.current;
-    const next = current.filter((document) => !pathSet.has(document.path));
-    setDocuments(next);
+    const currentPaths = openPathsRef.current;
+    const nextPaths = currentPaths.filter((p) => !pathSet.has(p));
+    openPathsRef.current = nextPaths;
+    setOpenPaths(nextPaths);
     const active = activePathRef.current;
-    if (next.length > 0 && active && pathSet.has(active)) {
-      const index = current.findIndex((document) => document.path === active);
-      setActivePath(next[Math.min(index, next.length - 1)]?.path ?? null);
-    } else if (next.length === 0) {
+    if (nextPaths.length > 0 && active && pathSet.has(normalizeRemotePath(active))) {
+      const index = currentPaths.findIndex((p) => p === normalizeRemotePath(active));
+      setActivePath(nextPaths[Math.min(Math.max(index, 0), nextPaths.length - 1)] ?? null);
+    } else if (nextPaths.length === 0) {
       setActivePath(null);
       setPendingClose(null);
       setTabContextPath(null);
       closeContextMenu();
     }
-    window.setTimeout(() => disposeDocumentModels(paths), 0);
-  }, [closeContextMenu, disposeDocumentModels, initialFile]);
+    // Release shared buffer refs — Monaco models are only disposed when NO window holds them!
+    for (const path of pathSet) {
+      releaseSharedBuffer(holderId, uuid, path);
+    }
+  }, [closeContextMenu, holderId, initialFile, uuid]);
 
   const closeDocumentNow = useCallback(
     (path: string) => closeDocumentsNow([path]),
@@ -968,37 +1347,9 @@ const FileEditorDialog = ({
   );
 
   const handleFileRenamed = useCallback((source: string, destination: string) => {
-    const normalizedSource = normalizeRemotePath(source);
-    const sourcePrefix = normalizedSource.endsWith("/") ? normalizedSource : `${normalizedSource}/`;
-    const affectedPaths = documentsRef.current
-      .filter((document) => {
-        const normalizedPath = normalizeRemotePath(document.path);
-        return normalizedPath === normalizedSource || normalizedPath.startsWith(sourcePrefix);
-      })
-      .map((document) => document.path);
-    setDocuments((current) =>
-      current.map((document) => {
-        const normalizedPath = normalizeRemotePath(document.path);
-        if (normalizedPath === normalizedSource || normalizedPath.startsWith(sourcePrefix)) {
-          const suffix = normalizedPath.slice(normalizedSource.length);
-          const nextPath = normalizeRemotePath(`${destination}${suffix}`);
-          return { ...document, path: nextPath, name: remoteBasename(nextPath) };
-        }
-        return document;
-      }),
-    );
-    const active = activePathRef.current;
-    if (active) {
-      const normalizedActive = normalizeRemotePath(active);
-      if (normalizedActive === normalizedSource || normalizedActive.startsWith(sourcePrefix)) {
-        const suffix = normalizedActive.slice(normalizedSource.length);
-        setActivePath(normalizeRemotePath(`${destination}${suffix}`));
-      }
-    }
-    if (affectedPaths.length > 0) {
-      window.setTimeout(() => disposeDocumentModels(affectedPaths), 0);
-    }
-  }, [disposeDocumentModels]);
+    emitFileMutation({ type: "renamed", uuid, source, destination, sourceWindowId: holderId });
+    onFileMutated?.({ type: "renamed", uuid, source, destination, sourceWindowId: holderId });
+  }, [holderId, onFileMutated, uuid]);
 
   const handleFilesRemoved = useCallback((paths: string[]) => {
     const normalizedPaths = paths.map(normalizeRemotePath);
@@ -1011,54 +1362,47 @@ const FileEditorDialog = ({
     if (initialFile && matchesRemoved(initialFile.path)) {
       setInitialRevealDismissed(true);
     }
-    const current = documentsRef.current;
-    const removedDocPaths = current
-      .filter((document) => matchesRemoved(document.path))
-      .map((document) => document.path);
-    const removedDocSet = new Set(removedDocPaths);
-    const next = current.filter((document) => !removedDocSet.has(document.path));
-    setDocuments(next);
-    const active = activePathRef.current;
-    if (active && !next.some((document) => document.path === active)) {
-      const removedIndex = current.findIndex((document) => document.path === active);
-      setActivePath(next[Math.min(Math.max(removedIndex, 0), next.length - 1)]?.path ?? null);
-    }
-    if (removedDocPaths.length > 0) {
-      window.setTimeout(() => disposeDocumentModels(removedDocPaths), 0);
-    }
-  }, [disposeDocumentModels, initialFile]);
+    emitFileMutation({ type: "removed", uuid, paths: normalizedPaths, sourceWindowId: holderId });
+    onFileMutated?.({ type: "removed", uuid, paths: normalizedPaths, sourceWindowId: holderId });
+  }, [holderId, initialFile, onFileMutated, uuid]);
+
+  const shouldPromptUnsavedForPath = useCallback(
+    (path: string) => {
+      const doc = getSharedBuffer(uuid, path);
+      if (!doc || doc.content === doc.savedContent) return false;
+      // Only prompt when this is the LAST window holding the dirty buffer
+      return getBufferHolderCount(uuid, path) <= 1;
+    },
+    [uuid],
+  );
 
   const requestCloseDocument = useCallback((path: string) => {
-    const document = documentsRef.current.find((item) => item.path === path);
-    if (document && document.content !== document.savedContent) {
+    if (shouldPromptUnsavedForPath(path)) {
       setPendingClose({ kind: "tab", path });
       return;
     }
     closeDocumentNow(path);
-  }, [closeDocumentNow]);
+  }, [closeDocumentNow, shouldPromptUnsavedForPath]);
 
   const requestCloseDocuments = useCallback(
     (paths: string[]) => {
       const targets = paths.filter((path) =>
-        documentsRef.current.some((document) => document.path === path),
+        openPathsRef.current.includes(normalizeRemotePath(path)),
       );
       if (targets.length === 0) return;
-      const dirty = targets.some((path) => {
-        const document = documentsRef.current.find((item) => item.path === path);
-        return document ? document.content !== document.savedContent : false;
-      });
-      if (dirty) {
+      if (targets.some((path) => shouldPromptUnsavedForPath(path))) {
         setPendingClose({ kind: "tabs", paths: targets });
         return;
       }
       closeDocumentsNow(targets);
     },
-    [closeDocumentsNow],
+    [closeDocumentsNow, shouldPromptUnsavedForPath],
   );
 
   const closeDialogNow = useCallback(() => {
-    const paths = documentsRef.current.map((document) => document.path);
-    setDocuments([]);
+    const paths = [...openPathsRef.current];
+    openPathsRef.current = [];
+    setOpenPaths([]);
     setActivePath(null);
     setPendingClose(null);
     setFullscreen(false);
@@ -1066,17 +1410,25 @@ const FileEditorDialog = ({
     setTerminalOpen(false);
     setTerminalMounted(false);
     closeContextMenu();
-    window.setTimeout(() => disposeDocumentModels(paths), 0);
+    for (const path of paths) {
+      releaseSharedBuffer(holderId, uuid, path);
+    }
     openChangeRef.current(false);
-  }, [closeContextMenu, disposeDocumentModels]);
+  }, [closeContextMenu, holderId, uuid]);
 
   const requestCloseDialog = useCallback(() => {
-    if (documentsRef.current.some((document) => document.content !== document.savedContent)) {
+    if (openPathsRef.current.some((path) => shouldPromptUnsavedForPath(path))) {
       setPendingClose({ kind: "dialog" });
       return;
     }
     closeDialogNow();
-  }, [closeDialogNow]);
+  }, [closeDialogNow, shouldPromptUnsavedForPath]);
+
+  const onCloseRequestReadyRef = useRef(onCloseRequestReady);
+  onCloseRequestReadyRef.current = onCloseRequestReady;
+  useEffect(() => {
+    onCloseRequestReadyRef.current?.(requestCloseDialog);
+  }, [requestCloseDialog]);
 
   const confirmSaveAndClose = useCallback(async () => {
     if (!pendingClose) return;
@@ -1162,7 +1514,7 @@ const FileEditorDialog = ({
       next.splice(to, 0, moved);
       return next;
     });
-  }, []);
+  }, [setDocuments]);
 
   const copyDocumentPath = useCallback(async (path: string) => {
     const copied = await copyTextToClipboard(formatClipboardPath(path));
@@ -1211,6 +1563,24 @@ const FileEditorDialog = ({
           icon: <Copy size={14} />,
           onSelect: () => void copyDocumentPath(path),
         },
+        ...(onCreateShortcut
+          ? [
+              {
+                key: "send-desktop-shortcut",
+                label: t("terminal.desktop.shortcuts_action.send_to_desktop", "Send to desktop shortcut"),
+                icon: <ArrowUpRight size={14} />,
+                onSelect: () =>
+                  onCreateShortcut({
+                    kind: "file",
+                    label: document.name || remoteBasename(path) || path,
+                    serverUuid: uuid,
+                    serverName,
+                    serverOs,
+                    path,
+                  }),
+              },
+            ]
+          : []),
         {
           key: "close-others",
           label: t("file_manager.editor.close_others", "Close Others"),
@@ -1264,7 +1634,7 @@ const FileEditorDialog = ({
         },
       ];
     },
-    [copyDocumentPath, downloadDocument, requestCloseDocument, requestCloseDocuments, requestCloseMode, saveDocument, t],
+    [copyDocumentPath, downloadDocument, onCreateShortcut, requestCloseDocument, requestCloseDocuments, requestCloseMode, saveDocument, serverName, serverOs, t, uuid],
   );
 
   const switchDocument = useCallback((direction: number) => {
@@ -1383,7 +1753,7 @@ const FileEditorDialog = ({
       current.map((document) => (document.path === path ? { ...document, language } : document)),
     );
     editorRef.current?.setLanguage(language);
-  }, []);
+  }, [setDocuments]);
 
   const openWithKind = useCallback(
     async (targetKind: FilePreviewKind) => {
@@ -1451,7 +1821,7 @@ const FileEditorDialog = ({
       );
       await loadDocumentAsText(path, 1, targetKind);
     },
-    [loadDocumentAsText, t],
+    [loadDocumentAsText, setDocuments, t],
   );
 
   const reopenDocumentWithEncoding = useCallback((path: string, encoding: RemoteTextEncoding) => {
@@ -1478,7 +1848,7 @@ const FileEditorDialog = ({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("file_manager.editor.encoding_failed", "Unable to decode with this encoding"));
     }
-  }, [t]);
+  }, [setDocuments, t]);
 
   const requestReopenWithEncoding = useCallback((encoding: RemoteTextEncoding) => {
     const path = activePathRef.current;
@@ -1577,7 +1947,10 @@ const FileEditorDialog = ({
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (documentsRef.current.some((document) => document.content !== document.savedContent)) {
+      if (
+        hasAnyDirtySharedBuffer() ||
+        documentsRef.current.some((document) => document.content !== document.savedContent)
+      ) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -1587,8 +1960,18 @@ const FileEditorDialog = ({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || (windowMode && !isFocusedWindow)) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        windowMode &&
+        rootRef.current &&
+        event.target instanceof Node &&
+        !rootRef.current.contains(event.target) &&
+        event.target !== document.body &&
+        event.target !== document.documentElement
+      ) {
+        return;
+      }
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (mod && (event.key === "`" || event.code === "Backquote")) {
@@ -1655,7 +2038,7 @@ const FileEditorDialog = ({
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [open, openQuickPalette, requestCloseDocument]);
+  }, [isFocusedWindow, open, openQuickPalette, requestCloseDocument, windowMode]);
 
 
   const revealOutlineItem = useCallback((item: OutlineItem) => {
@@ -1816,11 +2199,23 @@ const FileEditorDialog = ({
     return null;
   }
 
-  return createPortal(
+  const isCompactExplorer = containerWidth < 680;
+  const canShowOutline = containerWidth >= 820;
+
+  const editorInner = (
     <div
-      className={`km-file-editor ${hasBackground ? "km-file-editor-has-bg !bg-[#000000]" : "!bg-[#181818]"} !fixed !m-0 !max-w-none overflow-hidden !rounded-[6px] !border !border-[#555] !p-0 !shadow-2xl`}
-        style={
-          fullscreen
+      ref={rootRef}
+      className={
+        windowMode
+          ? `km-file-editor relative flex h-full min-h-0 w-full flex-col overflow-hidden text-[#cccccc] ${
+              hasBackground ? "km-file-editor-has-bg bg-transparent" : "bg-[#181818]"
+            }`
+          : `km-file-editor ${hasBackground ? "km-file-editor-has-bg !bg-[#000000]" : "!bg-[#181818]"} !fixed !m-0 !max-w-none overflow-hidden !rounded-[6px] !border !border-[#555] !p-0 !shadow-2xl`
+      }
+      style={
+        windowMode
+          ? { fontFamily }
+          : fullscreen
             ? {
                 inset: 0,
                 width: "100vw",
@@ -1839,12 +2234,12 @@ const FileEditorDialog = ({
                 transform: "none",
                 fontFamily,
               }
-        }
-      role="dialog"
-      aria-modal="false"
+      }
+      role={windowMode ? undefined : "dialog"}
+      aria-modal={windowMode ? undefined : "false"}
       aria-label={activeDocument?.path ?? t("file_manager.editor.title", "File editor")}
     >
-      {hasBackground && (
+      {!windowMode && hasBackground && (
         <TerminalBackgroundMedia
           url={backgroundUrl}
           offsetX={resolvedSettings.backgroundOffsetX}
@@ -1866,35 +2261,37 @@ const FileEditorDialog = ({
             hasBackground ? "bg-transparent" : "bg-[#181818]"
           }`}
         >
-          <div
-            className={`flex h-9 shrink-0 items-center pl-3 ${
-              hasBackground
-                ? "border-b border-white/[0.08] bg-[#161616]/40 backdrop-blur-[12px]"
-                : "border-b border-[#2b2b2b] bg-[#202020]"
-            }`}
-          >
-            <Code2 size={16} className="mr-2 text-[#55a7e0]" />
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#eeeeee]">
-              {activeDocument?.path ?? t("file_manager.editor.title", "File editor")}
-              {activeDocument && activeDocument.content !== activeDocument.savedContent ? " *" : ""}
-            </span>
-            <button
-              type="button"
-              className={editorIconButton}
-              onClick={() => setFullscreen((value) => !value)}
-              title={fullscreen ? t("file_manager.editor.restore", "Restore") : t("file_manager.editor.maximize", "Maximize")}
+          {!windowMode && (
+            <div
+              className={`flex h-9 shrink-0 items-center pl-3 ${
+                hasBackground
+                  ? "border-b border-white/[0.08] bg-[#161616]/40 backdrop-blur-[12px]"
+                  : "border-b border-[#2b2b2b] bg-[#202020]"
+              }`}
             >
-              {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            </button>
-            <button
-              type="button"
-              className={`${editorIconButton} hover:bg-[#c42b1c]`}
-              onClick={requestCloseDialog}
-              title={t("common.close", "Close")}
-            >
-              <X size={16} />
-            </button>
-          </div>
+              <Code2 size={16} className="mr-2 text-[#55a7e0]" />
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#eeeeee]">
+                {activeDocument?.path ?? t("file_manager.editor.title", "File editor")}
+                {activeDocument && activeDocument.content !== activeDocument.savedContent ? " *" : ""}
+              </span>
+              <button
+                type="button"
+                className={editorIconButton}
+                onClick={() => setFullscreen((value) => !value)}
+                title={fullscreen ? t("file_manager.editor.restore", "Restore") : t("file_manager.editor.maximize", "Maximize")}
+              >
+                {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+              <button
+                type="button"
+                className={`${editorIconButton} hover:bg-[#c42b1c]`}
+                onClick={requestCloseDialog}
+                title={t("common.close", "Close")}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
 
           <div
             className={`flex h-8 shrink-0 items-center gap-0.5 px-1 ${
@@ -2106,12 +2503,18 @@ const FileEditorDialog = ({
 
             {showExplorer && (
               <aside
-                className={`relative z-20 flex shrink-0 flex-col shadow-2xl md:static md:z-auto md:shadow-none max-md:absolute max-md:inset-y-0 max-md:left-10 ${
+                className={`flex shrink-0 flex-col ${
+                  isCompactExplorer
+                    ? "absolute inset-y-0 left-10 z-20 shadow-2xl"
+                    : "relative z-auto shadow-none"
+                } ${
                   hasBackground
-                    ? "border-r border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px] max-md:bg-[#121212]/88"
+                    ? isCompactExplorer
+                      ? "border-r border-white/[0.08] bg-[#121212]/90 backdrop-blur-[10px]"
+                      : "border-r border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px]"
                     : "border-r border-[#2b2b2b] bg-[#181818]"
                 }`}
-                style={{ width: explorerWidth }}
+                style={{ width: isCompactExplorer ? Math.min(explorerWidth, Math.max(200, containerWidth - 52)) : explorerWidth }}
               >
                 {sidebarView === "explorer" ? (
                   <>
@@ -2238,6 +2641,54 @@ const FileEditorDialog = ({
                       </div>
                     </div>
 
+                    {/* Root directory switcher bar */}
+                    <div className="flex h-7 shrink-0 items-center gap-1 border-b border-white/[0.06] bg-black/20 px-2 text-[11px]">
+                      <FolderOpen size={12} className="shrink-0 text-[#e5b567]" />
+                      {rootEditing ? (
+                        <input
+                          autoFocus
+                          data-editor-root-input="true"
+                          value={rootDraft}
+                          onChange={(e) => setRootDraft(e.target.value)}
+                          onBlur={() => commitRootDir(rootDraft)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              commitRootDir(rootDraft);
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              setRootDraft(editorRootDir);
+                              setRootEditing(false);
+                            }
+                          }}
+                          className="h-5 min-w-0 flex-1 rounded border border-[#55a7e0]/60 bg-black/45 px-1.5 font-mono text-[11px] text-white outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          data-editor-root-button="true"
+                          onClick={() => {
+                            setRootDraft(editorRootDir);
+                            setRootEditing(true);
+                          }}
+                          title={t("file_manager.editor.change_root", "Click to change root directory")}
+                          className="min-w-0 flex-1 cursor-pointer truncate rounded border-0 bg-transparent px-1 py-0.5 text-left font-mono text-[11px] text-neutral-300 hover:bg-white/[0.08] hover:text-white"
+                        >
+                          {editorRootDir}
+                        </button>
+                      )}
+                      {editorRootDir !== "/" && !rootEditing && (
+                        <button
+                          type="button"
+                          onClick={() => commitRootDir("/")}
+                          title={t("file_manager.editor.reset_root", "Reset root to /")}
+                          className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-neutral-500 hover:bg-white/[0.1] hover:text-white"
+                        >
+                          <X size={10} />
+                        </button>
+                      )}
+                    </div>
+
                     {treeFilterOpen && (
                       <div className="flex shrink-0 items-center gap-1 border-b border-white/[0.06] px-2 py-1.5">
                         <Filter size={12} className="shrink-0 text-neutral-500" />
@@ -2337,16 +2788,17 @@ const FileEditorDialog = ({
                 {/* RemoteFileTree 常驻挂载，切换搜索面板不丢已展开目录缓存 */}
                 <div className={sidebarView === "explorer" ? "min-h-0 flex-1" : "hidden"}>
                   <RemoteFileTree
+                    key={`${uuid}:${editorRootDir}`}
                     ref={treeRef}
                     uuid={uuid}
-                    rootPath="/"
+                    rootPath={editorRootDir}
                     activePath={activePath ?? undefined}
                     refreshToken={refreshToken}
                     revealPath={
                       activePath ??
                       (initialRevealDismissed
                         ? null
-                        : initialFile?.path ?? initialDirectory ?? null)
+                        : initialFile?.path ?? activeDirectory ?? null)
                     }
                     showHidden={showHiddenFiles}
                     sortConfig={treeSort}
@@ -2366,7 +2818,7 @@ const FileEditorDialog = ({
                       defaultScopePath={
                         activeDocument
                           ? remoteDirname(activeDocument.path)
-                          : initialDirectory || "/"
+                          : editorRootDir
                       }
                       focusTrigger={searchFocusTrigger}
                       onOpenMatch={(path, line) => void openQuickPath(path, line)}
@@ -2376,12 +2828,12 @@ const FileEditorDialog = ({
               </aside>
             )}
 
-            {showExplorer && (
+            {showExplorer && !isCompactExplorer && (
               <div
                 role="separator"
                 aria-orientation="vertical"
                 aria-label={t("file_manager.editor.explorer", "Explorer")}
-                className={`hidden h-full w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#55a7e0] focus-visible:bg-[#55a7e0] focus-visible:outline-none md:block ${
+                className={`h-full w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#55a7e0] focus-visible:bg-[#55a7e0] focus-visible:outline-none ${
                   hasBackground ? "bg-white/[0.08]" : "bg-[#2b2b2b]"
                 }`}
                 onPointerDown={(event) => handleDockResizeStart(event, "left")}
@@ -2574,13 +3026,21 @@ const FileEditorDialog = ({
 
               <div className="relative min-h-0 flex-1">
                 {activeDocument?.loading && (
-                  <div
-                    className={`absolute inset-0 z-10 flex items-center justify-center text-xs text-[#bbbbbb] ${
-                      hasBackground ? "bg-[#1e1e1e]/70 backdrop-blur-sm" : "bg-[#1e1e1e]/90"
-                    }`}
-                  >
-                    <Loading compact />
-                  </div>
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden bg-[#55a7e0]/20"
+                    >
+                      <div className="h-full w-1/3 animate-pulse bg-[#55a7e0]" />
+                    </div>
+                    <div
+                      role="status"
+                      className="pointer-events-none absolute right-3 top-2 z-10 inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#161616]/90 px-2.5 py-1 text-[11px] text-neutral-300 shadow-lg backdrop-blur-sm"
+                    >
+                      <Loader2 size={12} className="animate-spin text-[#55a7e0]" />
+                      <span>{t("loading", "Loading...")}</span>
+                    </div>
+                  </>
                 )}
                 {!activeDocument && (
                   <div className="flex h-full flex-col items-center justify-center gap-6 px-6 text-neutral-400">
@@ -2672,7 +3132,7 @@ const FileEditorDialog = ({
                     fallback={
                       <div className="relative h-full w-full overflow-auto bg-[#1e1e1e]">
                         <div className="sticky top-2 z-10 float-right mr-3 inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#161616]/90 px-2.5 py-1 text-[11px] text-neutral-300 shadow-lg backdrop-blur-sm">
-                          <Loading compact />
+                          <Loader2 size={12} className="animate-spin text-[#55a7e0]" />
                           <span>{t("file_manager.editor.loading_editor", "Loading code editor...")}</span>
                         </div>
                         <pre
@@ -2692,6 +3152,7 @@ const FileEditorDialog = ({
                       language={activeDocument.language}
                       value={activeDocument.content}
                       fontFamily={fontFamily}
+                      fontSize={editorFontSize}
                       showMinimap={showMinimap}
                       tabSize={tabSize}
                       wordWrap={wordWrap}
@@ -2778,11 +3239,12 @@ const FileEditorDialog = ({
                     />
                   ) : (
                     <div
-                      className={`flex h-full items-center justify-center text-xs text-[#bbbbbb] ${
+                      className={`flex h-full items-center justify-center gap-2 text-xs text-[#bbbbbb] ${
                         hasBackground ? "bg-transparent" : "bg-[#1e1e1e]"
                       }`}
                     >
-                      <Loading compact />
+                      <Loader2 size={14} className="animate-spin text-[#55a7e0]" />
+                      <span>{t("loading", "Loading...")}</span>
                     </div>
                   )
                 )}
@@ -2892,12 +3354,12 @@ const FileEditorDialog = ({
               </div>
             </main>
 
-            {showOutline && (
+            {showOutline && canShowOutline && (
               <div
                 role="separator"
                 aria-orientation="vertical"
                 aria-label={t("file_manager.editor.outline", "Outline")}
-                className={`hidden h-full w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#55a7e0] focus-visible:bg-[#55a7e0] focus-visible:outline-none lg:block ${
+                className={`h-full w-1 shrink-0 cursor-col-resize transition-colors hover:bg-[#55a7e0] focus-visible:bg-[#55a7e0] focus-visible:outline-none ${
                   hasBackground ? "bg-white/[0.08]" : "bg-[#2b2b2b]"
                 }`}
                 onPointerDown={(event) => handleDockResizeStart(event, "right")}
@@ -2906,9 +3368,9 @@ const FileEditorDialog = ({
                 onPointerCancel={handleDockResizeEnd}
               />
             )}
-            {showOutline && (
+            {showOutline && canShowOutline && (
               <aside
-                className={`hidden shrink-0 flex-col lg:flex ${
+                className={`flex shrink-0 flex-col ${
                   hasBackground
                     ? "border-l border-white/[0.08] bg-[#121212]/55 backdrop-blur-[6px]"
                     : "border-l border-[#2b2b2b] bg-[#181818]"
@@ -3035,9 +3497,10 @@ const FileEditorDialog = ({
           onConfirm={confirmReopenWithEncoding}
           onCancel={() => setPendingEncodingReopen(null)}
         />
-    </div>,
-    document.body,
+    </div>
   );
+
+  return windowMode ? editorInner : createPortal(editorInner, document.body);
 };
 
 export default FileEditorDialog;

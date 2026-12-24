@@ -7,8 +7,8 @@ import {
 export const DEFAULT_TERMINAL_FONT_FAMILY =
   "'Cascadia Mono', 'Noto Sans SC', monospace";
 export const DEFAULT_TERMINAL_FONT_SIZE = 16;
-export const MIN_TERMINAL_FONT_SIZE = 10;
-export const MAX_TERMINAL_FONT_SIZE = 32;
+export const MIN_TERMINAL_FONT_SIZE = 8;
+export const MAX_TERMINAL_FONT_SIZE = 48;
 export const DEFAULT_TERMINAL_CONVERT_EOL = false;
 export const DEFAULT_TERMINAL_SHELL_INTEGRATION = true;
 export const DEFAULT_TERMINAL_SESSION_RETENTION_MINUTES = 30;
@@ -23,13 +23,16 @@ export const MIN_TERMINAL_BACKGROUND_OFFSET = -100;
 export const MAX_TERMINAL_BACKGROUND_OFFSET = 100;
 export const DEFAULT_TERMINAL_BACKGROUND_SCALE = 100;
 export const MIN_TERMINAL_BACKGROUND_SCALE = 10;
-export const MAX_TERMINAL_BACKGROUND_SCALE = 300;
+export const MAX_TERMINAL_BACKGROUND_SCALE = 500;
 export const DEFAULT_TERMINAL_BACKGROUND_OPACITY = 55;
 export const MIN_TERMINAL_BACKGROUND_OPACITY = 0;
 export const MAX_TERMINAL_BACKGROUND_OPACITY = 100;
 export const DEFAULT_TERMINAL_BACKGROUND_BLUR = 0;
 export const MIN_TERMINAL_BACKGROUND_BLUR = 0;
-export const MAX_TERMINAL_BACKGROUND_BLUR = 40;
+export const MAX_TERMINAL_BACKGROUND_BLUR = 60;
+export const DEFAULT_WINDOW_OPACITY = 92;
+export const MIN_WINDOW_OPACITY = 0;
+export const MAX_WINDOW_OPACITY = 100;
 
 export const TERMINAL_SETTINGS_KEY = "_komari_terminal_settings_v1";
 
@@ -45,6 +48,9 @@ export interface TerminalSettings {
   backgroundScale: number;
   backgroundOpacity: number;
   backgroundBlur: number;
+  windowOpacity: number;
+  /** Optional synced desktop workbench preferences stored inside _komari_terminal_settings_v1 */
+  desktop?: Record<string, unknown>;
 }
 
 export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
@@ -59,6 +65,7 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   backgroundScale: DEFAULT_TERMINAL_BACKGROUND_SCALE,
   backgroundOpacity: DEFAULT_TERMINAL_BACKGROUND_OPACITY,
   backgroundBlur: DEFAULT_TERMINAL_BACKGROUND_BLUR,
+  windowOpacity: DEFAULT_WINDOW_OPACITY,
 };
 
 export const TERMINAL_FONT_PRESETS = [
@@ -156,6 +163,16 @@ export const clampTerminalBackgroundBlur = (value: number): number => {
   );
 };
 
+export const clampWindowOpacity = (value: number): number => {
+  if (!Number.isFinite(value)) {
+    return DEFAULT_WINDOW_OPACITY;
+  }
+  return Math.min(
+    MAX_WINDOW_OPACITY,
+    Math.max(MIN_WINDOW_OPACITY, Math.round(value)),
+  );
+};
+
 export const isLikelyVideoUrl = (url: string): boolean => {
   const trimmed = url.trim();
   if (!trimmed) return false;
@@ -227,6 +244,14 @@ export const parseTerminalSettings = (value: unknown): TerminalSettings => {
     typeof record.backgroundBlur === "number"
       ? clampTerminalBackgroundBlur(record.backgroundBlur)
       : DEFAULT_TERMINAL_BACKGROUND_BLUR;
+  const windowOpacity =
+    typeof record.windowOpacity === "number"
+      ? clampWindowOpacity(record.windowOpacity)
+      : DEFAULT_WINDOW_OPACITY;
+  const desktop =
+    record.desktop && typeof record.desktop === "object" && !Array.isArray(record.desktop)
+      ? { ...(record.desktop as Record<string, unknown>) }
+      : undefined;
   return {
     fontFamily,
     fontSize,
@@ -239,6 +264,8 @@ export const parseTerminalSettings = (value: unknown): TerminalSettings => {
     backgroundScale,
     backgroundOpacity,
     backgroundBlur,
+    windowOpacity,
+    ...(desktop ? { desktop } : {}),
   };
 };
 
