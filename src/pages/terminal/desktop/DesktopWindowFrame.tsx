@@ -60,6 +60,9 @@ const RESIZE_HANDLES: Array<{ handle: ResizeHandle; className: string }> = [
   { handle: "se", className: "-right-1 -bottom-1 h-3.5 w-3.5 cursor-nwse-resize" },
 ];
 
+const HEADER_NO_DRAG_SELECTOR =
+  'button, input, a, [role="tab"], [role="menuitem"], [data-tab-id], [data-no-window-drag]';
+
 const DesktopWindowFrame = ({
   win,
   stackOrder,
@@ -91,7 +94,15 @@ const DesktopWindowFrame = ({
   const { t } = useTranslation();
   const shellRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const headerHandlersRef = useRef<{
+    onPointerDown: (event: PointerEvent) => void;
+    onPointerMove: (event: PointerEvent) => void;
+    onPointerUp: (event: PointerEvent) => void;
+    onLostPointerCapture: (event: PointerEvent) => void;
+    onDoubleClick: (event: MouseEvent) => void;
+  } | null>(null);
   const dragCallbacksRef = useRef({
     onDragOver: onContentDragOverCapture,
     onDragLeave: onContentDragLeave,
@@ -346,21 +357,21 @@ const DesktopWindowFrame = ({
     ],
   );
 
-  const handleHeaderPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleHeaderPointerDown = (event: PointerEvent) => {
     if (
       event.button !== 0 ||
       (event.target instanceof Element &&
-        event.target.closest(
-          'button, input, a, [role="tab"], [role="menuitem"], [data-no-window-drag]',
-        ))
+        event.target.closest(HEADER_NO_DRAG_SELECTOR))
     ) {
       return;
     }
+    const headerEl = headerRef.current;
+    if (!headerEl) return;
     onFocus(win.id);
     if (isNarrow) return;
 
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    headerEl.setPointerCapture(event.pointerId);
     document.body.style.userSelect = "none";
 
     const shouldRestoreOnDrag =
@@ -404,7 +415,7 @@ const DesktopWindowFrame = ({
     };
   };
 
-  const handleHeaderPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleHeaderPointerMove = (event: PointerEvent) => {
     const state = dragRef.current;
     if (!state || state.mode !== "move" || state.pointerId !== event.pointerId) return;
 
@@ -463,20 +474,65 @@ const DesktopWindowFrame = ({
     }
   };
 
-  const handleHeaderPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleHeaderPointerUp = (event: PointerEvent) => {
     const state = dragRef.current;
     if (!state || state.mode !== "move" || state.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    const headerEl = headerRef.current;
+    if (headerEl?.hasPointerCapture(event.pointerId)) {
+      headerEl.releasePointerCapture(event.pointerId);
     }
     finishPointerOp(event.clientX, event.clientY, event.type === "pointerup");
   };
 
-  const handleHeaderLostPointerCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleHeaderLostPointerCapture = (event: PointerEvent) => {
     const state = dragRef.current;
     if (!state || state.mode !== "move" || state.pointerId !== event.pointerId) return;
     finishPointerOp(event.clientX, event.clientY, false);
   };
+
+  const handleHeaderDoubleClick = (event: MouseEvent) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest(HEADER_NO_DRAG_SELECTOR)
+    ) {
+      return;
+    }
+    if (!isNarrow) onToggleMaximize(win.id);
+  };
+
+  headerHandlersRef.current = {
+    onPointerDown: handleHeaderPointerDown,
+    onPointerMove: handleHeaderPointerMove,
+    onPointerUp: handleHeaderPointerUp,
+    onLostPointerCapture: handleHeaderLostPointerCapture,
+    onDoubleClick: handleHeaderDoubleClick,
+  };
+
+  // Attach NATIVE DOM pointer/dblclick listeners on the titlebar so dragging and
+  // double-click maximize work over portaled children (e.g. TerminalTabBar in WT slot).
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const onDown = (event: PointerEvent) => headerHandlersRef.current?.onPointerDown(event);
+    const onMove = (event: PointerEvent) => headerHandlersRef.current?.onPointerMove(event);
+    const onUp = (event: PointerEvent) => headerHandlersRef.current?.onPointerUp(event);
+    const onLost = (event: PointerEvent) => headerHandlersRef.current?.onLostPointerCapture(event);
+    const onDbl = (event: MouseEvent) => headerHandlersRef.current?.onDoubleClick(event);
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
+    el.addEventListener("lostpointercapture", onLost);
+    el.addEventListener("dblclick", onDbl);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("lostpointercapture", onLost);
+      el.removeEventListener("dblclick", onDbl);
+    };
+  }, []);
 
   const handleResizePointerDown = (
     handle: ResizeHandle,
@@ -652,23 +708,8 @@ const DesktopWindowFrame = ({
       >
       {/* Window Titlebar */}
       <div
+        ref={headerRef}
         data-window-titlebar={win.id}
-        onPointerDown={handleHeaderPointerDown}
-        onPointerMove={handleHeaderPointerMove}
-        onPointerUp={handleHeaderPointerUp}
-        onPointerCancel={handleHeaderPointerUp}
-        onLostPointerCapture={handleHeaderLostPointerCapture}
-        onDoubleClick={(event) => {
-          if (
-            event.target instanceof Element &&
-            event.target.closest(
-              'button, input, a, [role="tab"], [role="menuitem"], [data-no-window-drag]',
-            )
-          ) {
-            return;
-          }
-          if (!isNarrow) onToggleMaximize(win.id);
-        }}
         style={{
           backgroundColor: useTitlebarSlot
             ? hasBackground
