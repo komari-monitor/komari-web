@@ -11,9 +11,14 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getOSImage } from "@/utils/osImageHelper";
+import {
+  getActiveRemoteFileDrag,
+  setRemoteDropIndicator,
+} from "../desktop/remoteFileDrag";
 import type { RemoteFileInfo } from "../fileManagerApi";
 import type { RemoteFileService } from "../useRemoteFileService";
 import {
+  canMovePathsToDir,
   decodeDragPaths,
   getTabDisplayLabel,
   normalizePath,
@@ -186,21 +191,66 @@ export function ExplorerNavPane({
     });
   };
 
-  const handleTreeDragOver = (event: React.DragEvent, targetPath: string) => {
+  useEffect(() => {
+    const clearHover = () => {
+      setDropHoverPath(null);
+      setBookmarkDropHover(false);
+    };
+    window.addEventListener("dragend", clearHover, true);
+    window.addEventListener("drop", clearHover, true);
+    return () => {
+      window.removeEventListener("dragend", clearHover, true);
+      window.removeEventListener("drop", clearHover, true);
+    };
+  }, []);
+
+  const handleTreeDragOver = (event: React.DragEvent, targetPath: string, label: string) => {
+    const activePayload = getActiveRemoteFileDrag();
+    if (activePayload) {
+      if (activePayload.uuid !== uuid) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const valid = canMovePathsToDir(
+        activePayload.files.map((item) => item.path),
+        targetPath,
+      );
+      if (valid) {
+        event.dataTransfer.dropEffect = "move";
+        setDropHoverPath(targetPath);
+        setRemoteDropIndicator({ kind: "move", label });
+      } else {
+        event.dataTransfer.dropEffect = "none";
+        setDropHoverPath(null);
+        setRemoteDropIndicator({ kind: "blocked" });
+      }
+      return;
+    }
     if (!event.dataTransfer.types.includes("text/plain")) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "move";
     setDropHoverPath(targetPath);
+    setRemoteDropIndicator({ kind: "move", label });
   };
 
   const handleTreeDrop = (event: React.DragEvent, targetPath: string) => {
     setDropHoverPath(null);
-    const paths = decodeDragPaths(event.dataTransfer.getData("text/plain"));
+    setRemoteDropIndicator(null);
+    const activePayload = getActiveRemoteFileDrag();
+    if (activePayload && activePayload.uuid !== uuid) return;
+    const decoded = decodeDragPaths(event.dataTransfer.getData("text/plain"));
+    const paths =
+      decoded?.length
+        ? decoded
+        : activePayload?.uuid === uuid
+          ? activePayload.files.map((item) => item.path)
+          : null;
     if (!paths?.length) return;
     event.preventDefault();
     event.stopPropagation();
-    onMovePathsToDir(paths, targetPath);
+    if (canMovePathsToDir(paths, targetPath)) {
+      onMovePathsToDir(paths, targetPath);
+    }
   };
 
   const renderTreeNode = (nodePath: string, label: string, depth: number, isRoot = false) => {
@@ -226,9 +276,11 @@ export function ExplorerNavPane({
               onOpenInNewTab(normalized);
             }
           }}
-          onDragOver={(event) => handleTreeDragOver(event, normalized)}
-          onDragLeave={() => {
-            if (dropHoverPath === normalized) setDropHoverPath(null);
+          onDragOver={(event) => handleTreeDragOver(event, normalized, normalized === "/" ? "/" : label)}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDropHoverPath((prev) => (prev === normalized ? null : prev));
+            setRemoteDropIndicator(null);
           }}
           onDrop={(event) => handleTreeDrop(event, normalized)}
           title={normalized}
@@ -305,17 +357,41 @@ export function ExplorerNavPane({
       {/* Quick Access / Bookmarks */}
       <div
         onDragOver={(event) => {
+          const activePayload = getActiveRemoteFileDrag();
+          if (activePayload) {
+            if (activePayload.uuid !== uuid) return;
+            const hasDirs = activePayload.files.some((item) => item.is_dir);
+            if (!hasDirs) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.dataTransfer.dropEffect = "link";
+            setBookmarkDropHover(true);
+            setRemoteDropIndicator({ kind: "pin" });
+            return;
+          }
           if (!event.dataTransfer.types.includes("text/plain")) return;
           event.preventDefault();
+          event.stopPropagation();
           setBookmarkDropHover(true);
+          setRemoteDropIndicator({ kind: "pin" });
         }}
-        onDragLeave={() => setBookmarkDropHover(false)}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setBookmarkDropHover(false);
+          setRemoteDropIndicator(null);
+        }}
         onDrop={(event) => {
           setBookmarkDropHover(false);
-          const paths = decodeDragPaths(event.dataTransfer.getData("text/plain"));
-          if (!paths?.length) return;
+          setRemoteDropIndicator(null);
+          const activePayload = getActiveRemoteFileDrag();
+          if (activePayload && activePayload.uuid !== uuid) return;
+          const dirPaths = activePayload
+            ? activePayload.files.filter((item) => item.is_dir).map((item) => item.path)
+            : decodeDragPaths(event.dataTransfer.getData("text/plain"));
+          if (!dirPaths?.length) return;
           event.preventDefault();
-          for (const p of paths) onAddBookmark(p);
+          event.stopPropagation();
+          for (const p of dirPaths) onAddBookmark(p);
         }}
         className={`mb-2 rounded-[6px] p-1 transition-colors ${
           bookmarkDropHover ? "bg-[#e5c07b]/15 ring-1 ring-inset ring-[#e5c07b]/60" : ""

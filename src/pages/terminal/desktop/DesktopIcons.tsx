@@ -29,6 +29,7 @@ import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
 import { CONTROL_MOTION } from "@/lib/motion";
 import { FileTypeIcon } from "../fileIcons";
+import DesktopAppIcon from "./DesktopAppIcon";
 import { TASKBAR_HEIGHT, type DesktopAppId } from "./desktopGeometry";
 import {
   clampGroupDelta,
@@ -627,22 +628,22 @@ const DesktopIcons = ({
     const renderGraphic = () => {
       if (shortcut) {
         if (shortcut.kind === "file") {
-          return <FileTypeIcon name={shortcut.path || shortcut.label} size={22} />;
+          return <FileTypeIcon name={shortcut.path || shortcut.label} size={26} />;
         }
-        if (shortcut.kind === "folder" || shortcut.kind === "files") {
-          return <FolderOpen size={22} strokeWidth={1.75} className="text-[#e5b567]" />;
-        }
-        if (shortcut.kind === "terminal") {
-          return <SquareTerminal size={22} strokeWidth={1.75} className="text-[#55a7e0]" />;
-        }
-        if (shortcut.kind === "editor") {
-          return <Code2 size={22} strokeWidth={1.75} className="text-[#6cb6ff]" />;
-        }
-        return <Gauge size={22} strokeWidth={1.75} className="text-[#57c785]" />;
+        const mappedApp: DesktopAppId =
+          shortcut.kind === "folder" || shortcut.kind === "files"
+            ? "files"
+            : shortcut.kind === "terminal"
+              ? "terminal"
+              : shortcut.kind === "editor"
+                ? "editor"
+                : "monitor";
+        return <DesktopAppIcon appId={mappedApp} size={44} />;
       }
-      const Icon = appMeta!.icon;
-      return <Icon size={22} strokeWidth={1.75} className={appMeta!.accentClass} />;
+      return <DesktopAppIcon appId={appMeta!.id} size={44} />;
     };
+
+    const isFileShortcut = shortcut?.kind === "file";
 
     return (
       <motion.button
@@ -817,16 +818,20 @@ const DesktopIcons = ({
           </span>
         )}
         <span
-          className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border bg-gradient-to-br shadow-[0_6px_16px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] transition-transform duration-150 ${
+          className={`relative flex h-12 w-12 shrink-0 items-center justify-center transition-transform duration-150 ${
             isBeingDragged ? "scale-105" : "group-hover:-translate-y-0.5"
-          } ${shortcut ? getShortcutBadgeStyle(shortcut.kind) : appMeta!.badgeBgClass}`}
+          } ${
+            isFileShortcut
+              ? `rounded-[12px] border bg-gradient-to-br shadow-[0_6px_16px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] ${getShortcutBadgeStyle("file")}`
+              : "drop-shadow-[0_6px_12px_rgba(0,0,0,0.48)]"
+          }`}
         >
           {renderGraphic()}
           {/* Windows-style shortcut arrow overlay */}
           {shortcut && (
             <span
               aria-hidden="true"
-              className="absolute -bottom-1 -left-1 flex h-4 w-4 items-center justify-center rounded-[4px] border border-white/20 bg-[#1a1c22]/95 text-[#55a7e0] shadow"
+              className="absolute -bottom-0.5 -left-0.5 flex h-4 w-4 items-center justify-center rounded-[4px] border border-white/25 bg-[#1a1c22]/95 text-[#55a7e0] shadow"
             >
               <ArrowUpRight size={10} strokeWidth={2.6} />
             </span>

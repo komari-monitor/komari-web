@@ -1208,7 +1208,10 @@
       "pick_server": "Select a server to browse",
       "pick_server_desc": "Choose a remote host to open its file system",
       "item_checkboxes": "Item check boxes",
-      "partial_action_failed": "{{success}} succeeded, {{failed}} failed"
+      "partial_action_failed": "{{success}} succeeded, {{failed}} failed",
+      "drag_move_to": "Move to {{target}}",
+      "drag_pin_to_quick_access": "Pin to Quick access",
+      "drag_cannot_move": "Cannot move here"
     }
   },
   "go_to_home": "Go to home",

@@ -50,12 +50,14 @@ import {
 } from "../fileManagerApi";
 import type { DesktopShortcut } from "../desktop/desktopIconLayout";
 import type { FileMutationEvent } from "../desktop/editorBufferStore";
+import { preloadBlankDragImage } from "../desktop/remoteFileDrag";
 import ExplorerTabBar from "./ExplorerTabBar";
 import ExplorerAddressBar from "./ExplorerAddressBar";
 import ExplorerCommandBar from "./ExplorerCommandBar";
 import ExplorerNavPane from "./ExplorerNavPane";
 import ExplorerDetailsPane from "./ExplorerDetailsPane";
 import ExplorerContentView from "./ExplorerContentView";
+import ExplorerDragPreview from "./ExplorerDragPreview";
 import ExplorerStatusBar from "./ExplorerStatusBar";
 import ExplorerPropertiesDialog from "./ExplorerPropertiesDialog";
 import {
@@ -252,6 +254,15 @@ export function FileExplorerWindow({
   const [submitting, setSubmitting] = useState(false);
   const [dragTarget, setDragTarget] = useState<ExplorerDragTarget | null>(null);
   const [internalDragActive, setInternalDragActive] = useState(false);
+  const [dragPreviewState, setDragPreviewState] = useState<{
+    files: RemoteFileInfo[];
+    startX: number;
+    startY: number;
+  } | null>(null);
+
+  useEffect(() => {
+    preloadBlankDragImage();
+  }, []);
   const [contextTarget, setContextTarget] = useState<RemoteFileInfo | null>(null);
   const { contextMenuPosition, contextMenuOpen, openContextMenu, closeContextMenu } =
     useContextMenu();
@@ -698,6 +709,7 @@ export function FileExplorerWindow({
       });
       if (valid.length === 0) {
         setInternalDragActive(false);
+        setDragPreviewState(null);
         setDragTarget(null);
         return;
       }
@@ -745,6 +757,7 @@ export function FileExplorerWindow({
       } finally {
         setSubmitting(false);
         setInternalDragActive(false);
+        setDragPreviewState(null);
         setDragTarget(null);
         internalDragPathsRef.current = null;
       }
@@ -1552,6 +1565,7 @@ export function FileExplorerWindow({
 
       {/* 2. Navigation & Address Bar + Search Box */}
       <ExplorerAddressBar
+        uuid={uuid}
         path={currentPath}
         history={activeTab.history}
         historyIndex={activeTab.historyIndex}
@@ -1587,6 +1601,11 @@ export function FileExplorerWindow({
         onClearSearch={() =>
           updateTab(activeTab.id, (tab) => ({ ...tab, filterQuery: "", searchResult: null }))
         }
+        onDropMove={(srcs, dst) => void movePathsToDir(srcs, dst)}
+        onDropUpload={(transfer, dst) => {
+          const dropped = getDroppedUploadFiles(transfer);
+          if (dropped.length > 0) void uploadFiles(dropped, dst);
+        }}
       />
 
       {/* 3. Explorer Command Bar */}
@@ -1739,12 +1758,16 @@ export function FileExplorerWindow({
             setRenamingPath(null);
             setRenameValue("");
           }}
-          onStartInternalDrag={(file) => {
-            const srcs = selectedPathsSet.has(file.path)
-              ? selectedFiles.map((f) => f.path)
-              : [file.path];
+          onStartInternalDrag={(file, pointer) => {
+            const dragFiles = selectedPathsSet.has(file.path) ? selectedFiles : [file];
+            const srcs = dragFiles.map((f) => f.path);
             internalDragPathsRef.current = srcs;
             setInternalDragActive(true);
+            setDragPreviewState({
+              files: dragFiles,
+              startX: pointer.x,
+              startY: pointer.y,
+            });
             return srcs;
           }}
           onGetDragFiles={(file) =>
@@ -1753,6 +1776,7 @@ export function FileExplorerWindow({
           onClearInternalDrag={() => {
             internalDragPathsRef.current = null;
             setInternalDragActive(false);
+            setDragPreviewState(null);
             setDragTarget(null);
           }}
           onDragTargetChange={setDragTarget}
@@ -1813,6 +1837,22 @@ export function FileExplorerWindow({
 
       {/* Upload Progress */}
       <TerminalUploadProgress progress={uploadProgress} onCancel={cancelUpload} />
+
+      {/* Custom Windows 11-style floating drag preview */}
+      {uuid && dragPreviewState && (
+        <ExplorerDragPreview
+          uuid={uuid}
+          files={dragPreviewState.files}
+          startX={dragPreviewState.startX}
+          startY={dragPreviewState.startY}
+          onEnd={() => {
+            internalDragPathsRef.current = null;
+            setInternalDragActive(false);
+            setDragPreviewState(null);
+            setDragTarget(null);
+          }}
+        />
+      )}
 
       {/* Properties Dialog */}
       <ExplorerPropertiesDialog

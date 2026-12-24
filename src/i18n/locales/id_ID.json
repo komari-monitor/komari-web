@@ -1208,7 +1208,10 @@
       "pick_server": "Pilih server untuk dijelajahi",
       "pick_server_desc": "Pilih host jarak jauh untuk membuka sistem berkasnya",
       "item_checkboxes": "Kotak centang item",
-      "partial_action_failed": "{{success}} berhasil, {{failed}} gagal"
+      "partial_action_failed": "{{success}} berhasil, {{failed}} gagal",
+      "drag_move_to": "Pindah ke {{target}}",
+      "drag_pin_to_quick_access": "Sematkan ke Akses cepat",
+      "drag_cannot_move": "Tidak dapat dipindahkan ke sini"
     }
   },
   "go_to_home": "Kembali ke Beranda",

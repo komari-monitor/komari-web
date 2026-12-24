@@ -60,6 +60,17 @@ export const isInvalidMoveTarget = (source: string, destination: string): boolea
   return src.toLowerCase() === dst.toLowerCase() || isWithinDirectory(dst, src);
 };
 
+/** Returns true if at least one source path would actually move into destDir. */
+export const canMovePathsToDir = (sourcePaths: string[], destDir: string): boolean => {
+  if (sourcePaths.length === 0) return false;
+  const targetDir = normalizePath(destDir).replace(/\/$/, "") || "/";
+  return sourcePaths.some((source) => {
+    if (isInvalidMoveTarget(source, targetDir)) return false;
+    const parent = pathDirname(source).replace(/\/$/, "") || "/";
+    return parent.toLowerCase() !== targetDir.toLowerCase();
+  });
+};
+
 export const REMOTE_DRAG_PREFIX = "komari-remote-paths:";
 
 export const encodeDragPaths = (paths: string[]): string =>

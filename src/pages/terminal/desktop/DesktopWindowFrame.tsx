@@ -17,7 +17,7 @@ import {
   type WindowRect,
 } from "./desktopGeometry";
 import type { DesktopWindow } from "./desktopTypes";
-import { getDesktopAppMeta } from "./DesktopIcons";
+import DesktopAppIcon from "./DesktopAppIcon";
 import { beginDesktopInteraction, endDesktopInteraction } from "./desktopInteraction";
 
 export interface DesktopWindowFrameProps {
@@ -40,6 +40,8 @@ export interface DesktopWindowFrameProps {
   onMinimize: (id: string) => void;
   onTogglePin: (id: string) => void;
   onClose: (id: string) => void;
+  useTitlebarSlot?: boolean;
+  titlebarSlotRef?: (el: HTMLDivElement | null) => void;
   contentOverlay?: ReactNode;
   onContentDragOverCapture?: (event: DragEvent) => void;
   onContentDragLeave?: (event: DragEvent) => void;
@@ -78,6 +80,8 @@ const DesktopWindowFrame = ({
   onMinimize,
   onTogglePin,
   onClose,
+  useTitlebarSlot = false,
+  titlebarSlotRef,
   contentOverlay,
   onContentDragOverCapture,
   onContentDragLeave,
@@ -345,7 +349,10 @@ const DesktopWindowFrame = ({
   const handleHeaderPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (
       event.button !== 0 ||
-      (event.target instanceof Element && event.target.closest("button, input, a"))
+      (event.target instanceof Element &&
+        event.target.closest(
+          'button, input, a, [role="tab"], [role="menuitem"], [data-no-window-drag]',
+        ))
     ) {
       return;
     }
@@ -550,8 +557,6 @@ const DesktopWindowFrame = ({
     finishPointerOp(event.clientX, event.clientY, false);
   };
 
-  const appMeta = getDesktopAppMeta(win.appId);
-  const AppIcon = appMeta.icon;
   const minDelta = win.minimized ? getMinimizeTargetDelta() : { x: 0, y: 0 };
 
   const opacityFraction = Math.min(1, Math.max(0, windowOpacity / 100));
@@ -654,59 +659,86 @@ const DesktopWindowFrame = ({
         onPointerCancel={handleHeaderPointerUp}
         onLostPointerCapture={handleHeaderLostPointerCapture}
         onDoubleClick={(event) => {
-          if (event.target instanceof Element && event.target.closest("button")) return;
+          if (
+            event.target instanceof Element &&
+            event.target.closest(
+              'button, input, a, [role="tab"], [role="menuitem"], [data-no-window-drag]',
+            )
+          ) {
+            return;
+          }
           if (!isNarrow) onToggleMaximize(win.id);
         }}
         style={{
-          backgroundColor: `rgba(28, 29, 34, ${titleBgAlpha.toFixed(2)})`,
+          backgroundColor: useTitlebarSlot
+            ? hasBackground
+              ? `rgba(18, 18, 22, ${Math.min(0.88, opacityFraction * 0.72).toFixed(2)})`
+              : "#181818"
+            : `rgba(28, 29, 34, ${titleBgAlpha.toFixed(2)})`,
         }}
-        className={`flex h-9 shrink-0 touch-none select-none items-center gap-2 border-b px-2.5 transition-colors duration-150 ${
+        className={`flex shrink-0 touch-none select-none items-center gap-2 transition-colors duration-150 ${
+          useTitlebarSlot ? "h-10 pl-1.5 pr-2" : "h-9 border-b px-2.5"
+        } ${
           isFocused
-            ? "border-white/[0.11] text-neutral-100"
-            : "border-white/[0.06] text-neutral-400"
+            ? useTitlebarSlot
+              ? "text-neutral-100"
+              : "border-white/[0.11] text-neutral-100"
+            : useTitlebarSlot
+              ? "text-neutral-400"
+              : "border-white/[0.06] text-neutral-400"
         } ${isNarrow ? "cursor-default" : "cursor-grab active:cursor-grabbing"}`}
       >
-        {/* App Icon + Optional Server OS */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <AppIcon size={14} className={appMeta.accentClass} />
-          {win.serverOs && (
-            <img
-              src={getOSImage(win.serverOs)}
-              alt=""
-              draggable={false}
-              className="h-3.5 w-3.5 shrink-0 object-contain"
-            />
-          )}
-        </div>
+        {useTitlebarSlot ? (
+          <div
+            ref={titlebarSlotRef}
+            data-window-titlebar-slot={win.id}
+            className="flex h-full min-w-0 flex-1 items-end"
+          />
+        ) : (
+          <>
+            {/* App Icon + Optional Server OS */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <DesktopAppIcon appId={win.appId} size={16} />
+              {win.serverOs && (
+                <img
+                  src={getOSImage(win.serverOs)}
+                  alt=""
+                  draggable={false}
+                  className="h-3.5 w-3.5 shrink-0 object-contain"
+                />
+              )}
+            </div>
 
-        {/* Title / Server / Content */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
-          {win.serverName && (
-            <span className="max-w-[160px] shrink-0 truncate font-medium">
-              {win.serverName}
-            </span>
-          )}
-          {win.serverName && win.title && win.title !== win.serverName && (
-            <span className="shrink-0 text-neutral-500">·</span>
-          )}
-          <span
-            className={`min-w-0 truncate ${
-              win.serverName && win.title !== win.serverName
-                ? "font-normal text-neutral-300"
-                : "font-medium"
-            }`}
-            title={win.subtitle || win.title}
-          >
-            {win.title}
-          </span>
-          {win.dirty && (
-            <span
-              className="h-2 w-2 shrink-0 rounded-full bg-[#e5c07b]"
-              title={t("terminal.desktop.unsaved", "有未保存更改")}
-              aria-label={t("terminal.desktop.unsaved", "有未保存更改")}
-            />
-          )}
-        </div>
+            {/* Title / Server / Content */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+              {win.serverName && (
+                <span className="max-w-[160px] shrink-0 truncate font-medium">
+                  {win.serverName}
+                </span>
+              )}
+              {win.serverName && win.title && win.title !== win.serverName && (
+                <span className="shrink-0 text-neutral-500">·</span>
+              )}
+              <span
+                className={`min-w-0 truncate ${
+                  win.serverName && win.title !== win.serverName
+                    ? "font-normal text-neutral-300"
+                    : "font-medium"
+                }`}
+                title={win.subtitle || win.title}
+              >
+                {win.title}
+              </span>
+              {win.dirty && (
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full bg-[#e5c07b]"
+                  title={t("terminal.desktop.unsaved", "有未保存更改")}
+                  aria-label={t("terminal.desktop.unsaved", "有未保存更改")}
+                />
+              )}
+            </div>
+          </>
+        )}
 
         {/* Window Controls: Pin, Minimize, Maximize/Restore, Close */}
         <div className="flex shrink-0 items-center gap-0.5">

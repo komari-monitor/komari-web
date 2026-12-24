@@ -1208,7 +1208,10 @@
       "pick_server": "選擇要瀏覽的伺服器",
       "pick_server_desc": "選擇一台主機以開啟其檔案系統",
       "item_checkboxes": "項目核取方塊",
-      "partial_action_failed": "成功 {{success}} 項，失敗 {{failed}} 項"
+      "partial_action_failed": "成功 {{success}} 項，失敗 {{failed}} 項",
+      "drag_move_to": "移動到 {{target}}",
+      "drag_pin_to_quick_access": "釘選到快速存取",
+      "drag_cannot_move": "無法移動到此處"
     }
   },
   "go_to_home": "回到首頁",

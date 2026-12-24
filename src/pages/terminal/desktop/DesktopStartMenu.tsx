@@ -7,6 +7,7 @@ import { getOSImage } from "@/utils/osImageHelper";
 import type { TerminalClient } from "../terminalTypes";
 import { TASKBAR_HEIGHT, type DesktopAppId } from "./desktopGeometry";
 import { DESKTOP_APPS } from "./DesktopIcons";
+import DesktopAppIcon from "./DesktopAppIcon";
 import { useSharedResourceStatuses } from "./resourceStatusStore";
 import komariBadge from "./komari-badge.png";
 
@@ -152,7 +153,6 @@ const DesktopStartMenu = ({
               </div>
               <div className="grid grid-cols-5 gap-1 min-[520px]:flex min-[520px]:flex-col min-[520px]:gap-1">
                 {DESKTOP_APPS.map((app) => {
-                  const Icon = app.icon;
                   const active = app.id !== "settings" && selectedApp === app.id;
                   const label = t(app.labelKey, app.fallbackLabel);
                   return (
@@ -182,7 +182,7 @@ const DesktopStartMenu = ({
                           className="hidden min-[520px]:block absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-[#55a7e0]"
                         />
                       )}
-                      <Icon size={16} className={`shrink-0 ${app.accentClass}`} />
+                      <DesktopAppIcon appId={app.id} size={20} />
                       <span className="max-w-full truncate text-[10px] font-medium min-[520px]:text-xs">
                         {label}
                       </span>

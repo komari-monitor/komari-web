@@ -41,6 +41,7 @@ export interface TerminalPaneStageProps {
   externalDragSourcePaneId?: string | null;
   externalDragHoverTarget?: DragHoverTarget | null;
   onExternalViewportMount?: (paneId: string, element: HTMLDivElement | null) => void;
+  titlebarTabBarHost?: HTMLElement | null;
   tabs: TerminalTab[];
   paneTree: TerminalPaneNode;
   leaves: TerminalPaneLeaf[];
@@ -78,6 +79,7 @@ export interface TerminalPaneStageProps {
   onServerMenuOpenChange?: (paneId: string, open: boolean) => void;
   onWorkbenchMenuOpenChange?: (paneId: string, open: boolean) => void;
   onCreateSingleServerTab?: (paneId: string) => void;
+  onQuickNewTab?: (paneId: string) => void;
   onOpenTerminalClient?: (client: TerminalClient, paneId: string) => void;
   onOpenWorkbenchClient?: (client: TerminalClient) => void;
   onStartRename: (tabId: string) => void;
@@ -233,6 +235,7 @@ export const TerminalPaneStage = ({
   externalDragSourcePaneId = null,
   externalDragHoverTarget = null,
   onExternalViewportMount,
+  titlebarTabBarHost = null,
   tabs,
   paneTree,
   leaves,
@@ -270,6 +273,7 @@ export const TerminalPaneStage = ({
   onServerMenuOpenChange,
   onWorkbenchMenuOpenChange,
   onCreateSingleServerTab,
+  onQuickNewTab,
   onOpenTerminalClient,
   onOpenWorkbenchClient,
   onStartRename,
@@ -497,6 +501,7 @@ export const TerminalPaneStage = ({
       hasMultiplePanes={leaves.length > 1}
       hasBackground={hasBackground}
       tabBarPosition={tabBarPosition}
+      titlebarTabBarHost={titlebarTabBarHost}
       singleServerMode={singleServerMode}
       tabsById={tabsById}
       clients={clients}
@@ -529,6 +534,7 @@ export const TerminalPaneStage = ({
       onServerMenuOpenChange={onServerMenuOpenChange}
       onWorkbenchMenuOpenChange={onWorkbenchMenuOpenChange}
       onCreateSingleServerTab={onCreateSingleServerTab}
+      onQuickNewTab={onQuickNewTab}
       onOpenTerminalClient={onOpenTerminalClient}
       onOpenWorkbenchClient={onOpenWorkbenchClient}
       onStartRename={onStartRename}

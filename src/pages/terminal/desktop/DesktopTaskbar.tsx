@@ -40,6 +40,7 @@ import { SCROLL_BUTTONS_WIDTH, type ContextMenuPosition } from "../terminalTypes
 import { computeTaskbarTabLayout, TASKBAR_HEIGHT, type DesktopAppId } from "./desktopGeometry";
 import type { DesktopPreferences, DesktopWindow } from "./desktopTypes";
 import { getDesktopAppMeta } from "./DesktopIcons";
+import DesktopAppIcon from "./DesktopAppIcon";
 import komariBadge from "./komari-badge.png";
 
 interface DesktopTaskbarProps {
@@ -133,7 +134,6 @@ const SortableTaskbarItem = ({
   });
 
   const appMeta = getDesktopAppMeta(win.appId);
-  const AppIcon = appMeta.icon;
   const displayTitle =
     win.serverName && win.title && win.title !== win.serverName
       ? `${win.serverName} · ${win.title}`
@@ -192,8 +192,8 @@ const SortableTaskbarItem = ({
             }`}
           >
             {/* App Icon + subtle OS corner icon */}
-            <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-              <AppIcon size={15} className={appMeta.accentClass} />
+            <span className="relative flex h-4.5 w-4.5 shrink-0 items-center justify-center">
+              <DesktopAppIcon appId={win.appId} size={17} />
               {win.serverOs && (
                 <img
                   src={getOSImage(win.serverOs)}
@@ -236,7 +236,7 @@ const SortableTaskbarItem = ({
         >
           <div className="flex max-w-[260px] flex-col gap-1">
             <div className="flex items-center gap-1.5 font-medium text-white">
-              <AppIcon size={13} className={appMeta.accentClass} />
+              <DesktopAppIcon appId={win.appId} size={15} />
               <span className="truncate">{t(appMeta.labelKey, appMeta.fallbackLabel)}</span>
               {win.pinned && (
                 <span className="ml-auto rounded bg-[#55a7e0]/20 px-1 py-px text-[10px] text-[#55a7e0]">

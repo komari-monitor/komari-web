@@ -34,6 +34,7 @@ export interface TerminalPaneTreeProps {
   hasMultiplePanes: boolean;
   hasBackground?: boolean;
   tabBarPosition?: "top" | "right";
+  titlebarTabBarHost?: HTMLElement | null;
   singleServerMode?: boolean;
   tabsById: Map<string, TerminalTab>;
   clients: TerminalClient[];
@@ -66,6 +67,7 @@ export interface TerminalPaneTreeProps {
   onServerMenuOpenChange?: (paneId: string, open: boolean) => void;
   onWorkbenchMenuOpenChange?: (paneId: string, open: boolean) => void;
   onCreateSingleServerTab?: (paneId: string) => void;
+  onQuickNewTab?: (paneId: string) => void;
   onOpenTerminalClient?: (client: TerminalClient, paneId: string) => void;
   onOpenWorkbenchClient?: (client: TerminalClient) => void;
   onStartRename: (tabId: string) => void;
@@ -145,6 +147,7 @@ const LeafPaneView = ({
     hasMultiplePanes,
     hasBackground = false,
     tabBarPosition = "top",
+    titlebarTabBarHost = null,
     singleServerMode = false,
     tabsById,
     clients,
@@ -177,6 +180,7 @@ const LeafPaneView = ({
     onServerMenuOpenChange,
     onWorkbenchMenuOpenChange,
     onCreateSingleServerTab,
+    onQuickNewTab,
     onOpenTerminalClient,
     onOpenWorkbenchClient,
     onStartRename,
@@ -265,11 +269,14 @@ const LeafPaneView = ({
       : null;
 
   const isRightTabBar = tabBarPosition === "right";
+  const portalToTitlebar =
+    !hasMultiplePanes && !isRightTabBar && Boolean(titlebarTabBarHost);
   const tabBarElement = (
     <TerminalTabBar
       windowId={windowId}
       paneId={leaf.id}
       position={tabBarPosition}
+      variant={portalToTitlebar ? "titlebar" : "default"}
       singleServerMode={singleServerMode}
       isFocusedPane={isFocusedPane}
       isWindowFocused={isWindowFocused}
@@ -303,6 +310,9 @@ const LeafPaneView = ({
         onCreateSingleServerTab
           ? () => onCreateSingleServerTab(leaf.id)
           : undefined
+      }
+      onQuickNewTab={
+        onQuickNewTab ? () => onQuickNewTab(leaf.id) : undefined
       }
       onOpenTerminalClient={
         onOpenTerminalClient
@@ -357,7 +367,9 @@ const LeafPaneView = ({
           : ""
       }`}
     >
-      {!isRightTabBar && tabBarElement}
+      {portalToTitlebar && titlebarTabBarHost
+        ? createPortal(tabBarElement, titlebarTabBarHost)
+        : !isRightTabBar && tabBarElement}
 
       <div
         data-window-id={windowId}

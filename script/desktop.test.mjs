@@ -39,6 +39,7 @@ import {
   formatShellPathsForTerminal,
 } from "../src/pages/terminal/desktop/remoteFileDrag.ts";
 import {
+  canMovePathsToDir,
   closeExplorerTab,
   createExplorerTab,
   formatOctalMode,
@@ -486,4 +487,16 @@ test("computeTileRects and computeCascadeAllRects arrange multiple windows insid
     assert.ok(r.x + r.width <= 1280);
     assert.ok(r.y + r.height <= 720 - TASKBAR_HEIGHT);
   }
+});
+
+test("canMovePathsToDir rejects same-parent, self, and descendant destinations", () => {
+  assert.equal(canMovePathsToDir(["/home/1/a.png"], "/home/1"), false);
+  assert.equal(canMovePathsToDir(["/home/1/a.png"], "/home"), true);
+  assert.equal(canMovePathsToDir(["/home/1/a.png"], "/"), true);
+  assert.equal(canMovePathsToDir(["/a.png"], "/"), false);
+  assert.equal(canMovePathsToDir(["/home/1"], "/home/1"), false);
+  assert.equal(canMovePathsToDir(["/home/1"], "/home/1/sub"), false);
+  assert.equal(canMovePathsToDir(["/home/1/a.png", "/home/2/b.png"], "/home/1"), true);
+  assert.equal(canMovePathsToDir(["C:/a.png"], "C:/"), false);
+  assert.equal(canMovePathsToDir(["C:/Users/a.png"], "C:/"), true);
 });

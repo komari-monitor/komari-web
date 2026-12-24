@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from "react";
 import { DropdownMenu } from "@radix-ui/themes";
 import {
   ArrowLeft,
@@ -14,10 +15,19 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import PathBreadcrumbs from "../PathBreadcrumbs";
+import {
+  getActiveRemoteFileDrag,
+  setRemoteDropIndicator,
+} from "../desktop/remoteFileDrag";
 import type { RemoteFileInfo } from "../fileManagerApi";
-import { pathDirname } from "./explorerUtils";
+import {
+  canMovePathsToDir,
+  decodeDragPaths,
+  pathDirname,
+} from "./explorerUtils";
 
 interface ExplorerAddressBarProps {
+  uuid: string;
   path: string;
   history: string[];
   historyIndex: number;
@@ -43,12 +53,15 @@ interface ExplorerAddressBarProps {
   onSearchContentChange: (content: boolean) => void;
   onRunSearch: () => void;
   onClearSearch: () => void;
+  onDropMove?: (sourcePaths: string[], destDir: string) => void;
+  onDropUpload?: (transfer: DataTransfer, destDir: string) => void;
 }
 
 const navBtnClass =
   "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border-0 bg-transparent text-neutral-300 transition-colors hover:bg-white/[0.10] hover:text-white disabled:cursor-default disabled:opacity-30";
 
 export function ExplorerAddressBar({
+  uuid,
   path,
   history,
   historyIndex,
@@ -74,12 +87,106 @@ export function ExplorerAddressBar({
   onSearchContentChange,
   onRunSearch,
   onClearSearch,
+  onDropMove,
+  onDropUpload,
 }: ExplorerAddressBarProps) {
   const { t } = useTranslation();
+  const [dropHoverPath, setDropHoverPath] = useState<string | null>(null);
   const canBack = historyIndex > 0;
   const canForward = historyIndex < history.length - 1;
   const parentPath = pathDirname(path);
   const canUp = Boolean(path && parentPath !== path);
+
+  useEffect(() => {
+    const clearHover = () => setDropHoverPath(null);
+    window.addEventListener("dragend", clearHover, true);
+    window.addEventListener("drop", clearHover, true);
+    return () => {
+      window.removeEventListener("dragend", clearHover, true);
+      window.removeEventListener("drop", clearHover, true);
+    };
+  }, []);
+
+  const handleSegmentDragOver = useCallback(
+    (event: React.DragEvent<HTMLButtonElement>, dirPath: string, label: string) => {
+      const activePayload = getActiveRemoteFileDrag();
+      const isBrowserUpload = event.dataTransfer.types.includes("Files") && !activePayload;
+      if (isBrowserUpload && onDropUpload) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "copy";
+        setDropHoverPath(dirPath);
+        return;
+      }
+      if (!onDropMove) return;
+      if (activePayload) {
+        if (activePayload.uuid !== uuid) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const valid = canMovePathsToDir(
+          activePayload.files.map((item) => item.path),
+          dirPath,
+        );
+        if (valid) {
+          event.dataTransfer.dropEffect = "move";
+          setDropHoverPath(dirPath);
+          setRemoteDropIndicator({ kind: "move", label });
+        } else {
+          event.dataTransfer.dropEffect = "none";
+          setDropHoverPath(null);
+          setRemoteDropIndicator({ kind: "blocked" });
+        }
+        return;
+      }
+      if (event.dataTransfer.types.includes("text/plain")) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "move";
+        setDropHoverPath(dirPath);
+        setRemoteDropIndicator({ kind: "move", label });
+      }
+    },
+    [onDropMove, onDropUpload, uuid],
+  );
+
+  const handleSegmentDragLeave = useCallback(
+    (event: React.DragEvent<HTMLButtonElement>, dirPath: string) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+      setDropHoverPath((prev) => (prev === dirPath ? null : prev));
+      setRemoteDropIndicator(null);
+    },
+    [],
+  );
+
+  const handleSegmentDrop = useCallback(
+    (event: React.DragEvent<HTMLButtonElement>, dirPath: string) => {
+      setDropHoverPath(null);
+      setRemoteDropIndicator(null);
+      const activePayload = getActiveRemoteFileDrag();
+      if (activePayload && activePayload.uuid !== uuid) return;
+      const decoded = decodeDragPaths(event.dataTransfer.getData("text/plain"));
+      const paths =
+        decoded?.length
+          ? decoded
+          : activePayload?.uuid === uuid
+            ? activePayload.files.map((item) => item.path)
+            : null;
+      if (paths?.length && onDropMove) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (canMovePathsToDir(paths, dirPath)) {
+          onDropMove(paths, dirPath);
+        }
+        return;
+      }
+      if (event.dataTransfer.files.length > 0 && onDropUpload) {
+        event.preventDefault();
+        event.stopPropagation();
+        onDropUpload(event.dataTransfer, dirPath);
+      }
+    },
+    [onDropMove, onDropUpload, uuid],
+  );
 
   return (
     <div
@@ -174,6 +281,10 @@ export function ExplorerAddressBar({
           listDirectory={listDirectory}
           onNavigateDirectory={onNavigate}
           onSelectFile={onSelectFile}
+          dropHoverPath={dropHoverPath}
+          onSegmentDragOver={handleSegmentDragOver}
+          onSegmentDragLeave={handleSegmentDragLeave}
+          onSegmentDrop={handleSegmentDrop}
           className="!border-0 !bg-transparent !px-1"
         />
         <button

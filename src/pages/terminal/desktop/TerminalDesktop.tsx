@@ -133,6 +133,7 @@ import {
   getActiveRemoteFileDrag,
   hasRemoteFileDragData,
   readRemoteFileDragData,
+  setRemoteDropIndicator,
   type RemoteFileDragPayload,
 } from "./remoteFileDrag";
 import "./desktop.css";
@@ -293,6 +294,19 @@ const TerminalDesktop = () => {
 
   // Desktop windows state (ordered array doubles as taskbar tab order)
   const [windows, setWindows] = useState<DesktopWindow[]>([]);
+  // Per-window titlebar host elements used to portal single-pane TerminalTabBar into the WT-style titlebar
+  const [titlebarSlotEls, setTitlebarSlotEls] = useState<Record<string, HTMLDivElement | null>>({});
+  const titlebarSlotCallbacksRef = useRef<Map<string, (el: HTMLDivElement | null) => void>>(new Map());
+  const getTitlebarSlotRef = useCallback((winId: string) => {
+    let cb = titlebarSlotCallbacksRef.current.get(winId);
+    if (!cb) {
+      cb = (el: HTMLDivElement | null) => {
+        setTitlebarSlotEls((prev) => (prev[winId] === el ? prev : { ...prev, [winId]: el }));
+      };
+      titlebarSlotCallbacksRef.current.set(winId, cb);
+    }
+    return cb;
+  }, []);
   const [startMenuOpen, setStartMenuOpen] = useState(false);
   const [snapPreview, setSnapPreview] = useState<SnapRegion>(null);
   const windowsRef = useRef<DesktopWindow[]>([]);
@@ -2486,6 +2500,7 @@ const TerminalDesktop = () => {
                   if (event.dataTransfer) {
                     event.dataTransfer.dropEffect = "copy";
                   }
+                  setRemoteDropIndicator(null);
                   const payload = getActiveRemoteFileDrag();
                   setFileDropHover((prev) =>
                     prev && prev.winId === win.id && prev.shiftKey === event.shiftKey && prev.payload === payload
@@ -2666,6 +2681,21 @@ const TerminalDesktop = () => {
                 })()
               : null;
 
+            const termLeaves =
+              win.appId === "terminal" && termState
+                ? collectLeaves(termState.paneTree)
+                : [];
+            const isEmptyTermPicker =
+              win.appId === "terminal" &&
+              Boolean(termState) &&
+              termLeaves.every((l) => l.tabIds.length === 0) &&
+              !clientsLoading;
+            const useWtTitlebar =
+              win.appId === "terminal" &&
+              Boolean(termState) &&
+              !isEmptyTermPicker &&
+              termLeaves.length === 1;
+
             return (
               <DesktopWindowFrame
                 key={win.id}
@@ -2688,6 +2718,8 @@ const TerminalDesktop = () => {
                 onMinimize={minimizeWindow}
                 onTogglePin={togglePinWindow}
                 onClose={requestCloseWindow}
+                useTitlebarSlot={useWtTitlebar}
+                titlebarSlotRef={useWtTitlebar ? getTitlebarSlotRef(win.id) : undefined}
                 contentOverlay={dropOverlay}
                 onContentDragOverCapture={handleWinFileDragOver}
                 onContentDragLeave={handleWinFileDragLeave}
@@ -2695,8 +2727,7 @@ const TerminalDesktop = () => {
               >
                 {win.appId === "terminal" &&
                   termState &&
-                  (collectLeaves(termState.paneTree).every((l) => l.tabIds.length === 0) &&
-                  !clientsLoading ? (
+                  (isEmptyTermPicker ? (
                     <DesktopServerPicker
                       clients={orderedClients}
                       icon={SquareTerminal}
@@ -2802,9 +2833,12 @@ const TerminalDesktop = () => {
                     externalDragSourcePaneId={dragSourcePaneId}
                     externalDragHoverTarget={dragHoverTarget}
                     onExternalViewportMount={registerPaneViewport}
+                    titlebarTabBarHost={
+                      useWtTitlebar ? titlebarSlotEls[win.id] ?? null : null
+                    }
                     tabs={terminalTabs}
                     paneTree={termState.paneTree}
-                    leaves={collectLeaves(termState.paneTree)}
+                    leaves={termLeaves}
                     activePaneId={termState.activePaneId}
                     clients={clients}
                     clientsLoading={clientsLoading}
@@ -2902,6 +2936,24 @@ const TerminalDesktop = () => {
                         workbenchMenuPaneId: open ? paneId : null,
                         serverMenuPaneId: open ? null : s.serverMenuPaneId,
                       }));
+                    }}
+                    onQuickNewTab={(paneId) => {
+                      const leaf = findLeaf(termState.paneTree, paneId);
+                      const activeTab = leaf?.activeTabId
+                        ? terminalTabsRef.current.find((item) => item.id === leaf.activeTabId)
+                        : null;
+                      const client =
+                        (activeTab && clientsByUuid.get(activeTab.uuid)) ||
+                        (win.serverUuid ? clientsByUuid.get(win.serverUuid) : undefined) ||
+                        orderedClients[0];
+                      if (client) {
+                        openClientInTerminalWindow(win.id, client, paneId);
+                      } else {
+                        updateTermWin(win.id, (s) => ({
+                          ...s,
+                          serverMenuPaneId: paneId,
+                        }));
+                      }
                     }}
                     onOpenTerminalClient={(client, paneId) =>
                       openClientInTerminalWindow(win.id, client, paneId)

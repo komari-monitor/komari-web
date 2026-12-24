@@ -19,6 +19,9 @@ import { FileTypeIcon } from "../fileIcons";
 import { isHiddenFileName, selectFilenameStem } from "../fileBrowserUtils";
 import {
   clearActiveRemoteFileDrag,
+  getActiveRemoteFileDrag,
+  hideNativeDragImage,
+  setRemoteDropIndicator,
   setRemoteFileDragData,
 } from "../desktop/remoteFileDrag";
 import {
@@ -40,10 +43,12 @@ import type {
   ExplorerViewMode,
 } from "./explorerTypes";
 import {
+  canMovePathsToDir,
   decodeDragPaths,
   encodeDragPaths,
   formatExplorerDate,
   getFileExtension,
+  getTabDisplayLabel,
   pathBasename,
 } from "./explorerUtils";
 
@@ -90,7 +95,7 @@ interface ExplorerContentViewProps {
   onRenameValueChange: (val: string) => void;
   onSubmitRename: () => void;
   onCancelRename: () => void;
-  onStartInternalDrag: (file: RemoteFileInfo) => string[];
+  onStartInternalDrag: (file: RemoteFileInfo, pointer: { x: number; y: number }) => string[];
   onGetDragFiles?: (file: RemoteFileInfo) => RemoteFileInfo[];
   onClearInternalDrag: () => void;
   onDragTargetChange: (target: ExplorerDragTarget | null) => void;
@@ -196,27 +201,105 @@ export function ExplorerContentView({
     [columnWidths, onColumnResize],
   );
 
+  const handleFileDragStart = (event: ReactDragEvent<HTMLElement>, file: RemoteFileInfo) => {
+    if (marqueeTrackingRef.current) {
+      event.preventDefault();
+      return;
+    }
+    hideNativeDragImage(event.dataTransfer);
+    event.dataTransfer.effectAllowed = "copyMove";
+    const sourcePaths = onStartInternalDrag(file, { x: event.clientX, y: event.clientY });
+    event.dataTransfer.setData("text/plain", encodeDragPaths(sourcePaths));
+    setRemoteFileDragData(event.dataTransfer, {
+      uuid,
+      serverName,
+      serverOs,
+      files: onGetDragFiles ? onGetDragFiles(file) : [file],
+    });
+  };
+
+  const handleFileDragEnd = () => {
+    clearActiveRemoteFileDrag();
+    onClearInternalDrag();
+  };
+
   const handleDragOver = (event: ReactDragEvent<HTMLElement>, target: ExplorerDragTarget) => {
-    const isBrowserUpload = event.dataTransfer.types.includes("Files");
-    const isInternalMove = internalDragActive || event.dataTransfer.types.includes("text/plain");
-    if (!isBrowserUpload && !isInternalMove) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = isBrowserUpload ? "copy" : "move";
-    onDragTargetChange(target);
+    const activePayload = getActiveRemoteFileDrag();
+    const isBrowserUpload = event.dataTransfer.types.includes("Files") && !activePayload;
+    if (isBrowserUpload) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      onDragTargetChange(target);
+      return;
+    }
+
+    const isSameServerInternal = activePayload
+      ? activePayload.uuid === uuid
+      : internalDragActive || event.dataTransfer.types.includes("text/plain");
+    if (!isSameServerInternal) return;
+
+    if (target.kind === "directory") {
+      event.preventDefault();
+      const valid = !activePayload
+        || canMovePathsToDir(
+          activePayload.files.map((item) => item.path),
+          target.path,
+        );
+      if (valid) {
+        event.dataTransfer.dropEffect = "move";
+        onDragTargetChange(target);
+        setRemoteDropIndicator({ kind: "move", label: pathBasename(target.path) });
+      } else {
+        event.dataTransfer.dropEffect = "none";
+        onDragTargetChange(null);
+        setRemoteDropIndicator({ kind: "blocked" });
+      }
+      return;
+    }
+
+    if (target.kind === "blank") {
+      const canDropHere = Boolean(
+        activePayload &&
+          canMovePathsToDir(
+            activePayload.files.map((item) => item.path),
+            currentPath,
+          ),
+      );
+      if (canDropHere) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        onDragTargetChange(target);
+        setRemoteDropIndicator({ kind: "move", label: getTabDisplayLabel(currentPath) });
+      } else {
+        onDragTargetChange(null);
+        setRemoteDropIndicator(null);
+      }
+    }
   };
 
   const handleDrop = (event: ReactDragEvent<HTMLElement>, destDir: string) => {
-    const draggedPaths = decodeDragPaths(event.dataTransfer.getData("text/plain"));
+    onDragTargetChange(null);
+    setRemoteDropIndicator(null);
+    const activePayload = getActiveRemoteFileDrag();
+    if (activePayload && activePayload.uuid !== uuid) return;
+    const decoded = decodeDragPaths(event.dataTransfer.getData("text/plain"));
+    const draggedPaths =
+      decoded?.length
+        ? decoded
+        : activePayload?.uuid === uuid
+          ? activePayload.files.map((item) => item.path)
+          : null;
     if (draggedPaths?.length) {
       event.preventDefault();
       event.stopPropagation();
-      onDropMove(draggedPaths, destDir);
+      if (canMovePathsToDir(draggedPaths, destDir)) {
+        onDropMove(draggedPaths, destDir);
+      }
       return;
     }
     if (event.dataTransfer.files.length > 0) {
       event.preventDefault();
       event.stopPropagation();
-      onDragTargetChange(null);
       onDropUpload(event.dataTransfer, destDir);
     }
   };
@@ -361,6 +444,7 @@ export function ExplorerContentView({
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node)) {
           onDragTargetChange(null);
+          setRemoteDropIndicator(null);
         }
       }}
       onDrop={(event) => handleDrop(event, currentPath)}
@@ -512,21 +596,7 @@ export function ExplorerContentView({
                   key={file.path}
                   data-file-path={file.path}
                   draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
-                  onDragStart={(event) => {
-                    if (marqueeTrackingRef.current) {
-                      event.preventDefault();
-                      return;
-                    }
-                    event.dataTransfer.effectAllowed = "copyMove";
-                    const sourcePaths = onStartInternalDrag(file);
-                    event.dataTransfer.setData("text/plain", encodeDragPaths(sourcePaths));
-                    setRemoteFileDragData(event.dataTransfer, {
-                      uuid,
-                      serverName,
-                      serverOs,
-                      files: onGetDragFiles ? onGetDragFiles(file) : [file],
-                    });
-                  }}
+                  onDragStart={(event) => handleFileDragStart(event, file)}
                   onDragOver={(event) => {
                     if (file.is_dir) {
                       event.stopPropagation();
@@ -536,6 +606,7 @@ export function ExplorerContentView({
                   onDragLeave={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget as Node)) {
                       onDragTargetChange(null);
+                      setRemoteDropIndicator(null);
                     }
                   }}
                   onDrop={(event) => {
@@ -543,10 +614,7 @@ export function ExplorerContentView({
                       handleDrop(event, file.path);
                     }
                   }}
-                  onDragEnd={() => {
-                    clearActiveRemoteFileDrag();
-                    onClearInternalDrag();
-                  }}
+                  onDragEnd={handleFileDragEnd}
                   onClick={(event) => {
                     event.stopPropagation();
                     onSelectFile(file, event);
@@ -713,31 +781,21 @@ export function ExplorerContentView({
                 key={file.path}
                 data-file-path={file.path}
                 draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
-                onDragStart={(event) => {
-                  if (marqueeTrackingRef.current) {
-                    event.preventDefault();
-                    return;
-                  }
-                  event.dataTransfer.effectAllowed = "copyMove";
-                  event.dataTransfer.setData("text/plain", encodeDragPaths(onStartInternalDrag(file)));
-                  setRemoteFileDragData(event.dataTransfer, {
-                    uuid,
-                    serverName,
-                    serverOs,
-                    files: onGetDragFiles ? onGetDragFiles(file) : [file],
-                  });
-                }}
+                onDragStart={(event) => handleFileDragStart(event, file)}
                 onDragOver={(event) => {
                   if (file.is_dir) {
                     event.stopPropagation();
                     handleDragOver(event, { kind: "directory", path: file.path });
                   }
                 }}
-                onDrop={(event) => { if (file.is_dir) handleDrop(event, file.path); }}
-                onDragEnd={() => {
-                  clearActiveRemoteFileDrag();
-                  onClearInternalDrag();
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                    onDragTargetChange(null);
+                    setRemoteDropIndicator(null);
+                  }
                 }}
+                onDrop={(event) => { if (file.is_dir) handleDrop(event, file.path); }}
+                onDragEnd={handleFileDragEnd}
                 onClick={(event) => {
                   event.stopPropagation();
                   onSelectFile(file, event);
@@ -846,31 +904,21 @@ export function ExplorerContentView({
                 key={file.path}
                 data-file-path={file.path}
                 draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
-                onDragStart={(event) => {
-                  if (marqueeTrackingRef.current) {
-                    event.preventDefault();
-                    return;
-                  }
-                  event.dataTransfer.effectAllowed = "copyMove";
-                  event.dataTransfer.setData("text/plain", encodeDragPaths(onStartInternalDrag(file)));
-                  setRemoteFileDragData(event.dataTransfer, {
-                    uuid,
-                    serverName,
-                    serverOs,
-                    files: onGetDragFiles ? onGetDragFiles(file) : [file],
-                  });
-                }}
+                onDragStart={(event) => handleFileDragStart(event, file)}
                 onDragOver={(event) => {
                   if (file.is_dir) {
                     event.stopPropagation();
                     handleDragOver(event, { kind: "directory", path: file.path });
                   }
                 }}
-                onDrop={(event) => { if (file.is_dir) handleDrop(event, file.path); }}
-                onDragEnd={() => {
-                  clearActiveRemoteFileDrag();
-                  onClearInternalDrag();
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                    onDragTargetChange(null);
+                    setRemoteDropIndicator(null);
+                  }
                 }}
+                onDrop={(event) => { if (file.is_dir) handleDrop(event, file.path); }}
+                onDragEnd={handleFileDragEnd}
                 onClick={(event) => {
                   event.stopPropagation();
                   onSelectFile(file, event);
