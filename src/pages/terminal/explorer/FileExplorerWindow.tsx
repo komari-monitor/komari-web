@@ -1388,11 +1388,15 @@ export function FileExplorerWindow({
         }}
       />
       <input
-        ref={uploadFolderInputRef}
+        ref={(el) => {
+          uploadFolderInputRef.current = el;
+          if (el && !el.hasAttribute("webkitdirectory")) {
+            el.setAttribute("webkitdirectory", "");
+          }
+        }}
         type="file"
         className="hidden"
         multiple
-        webkitdirectory=""
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
