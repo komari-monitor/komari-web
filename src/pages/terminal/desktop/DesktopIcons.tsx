@@ -210,6 +210,63 @@ const DesktopIcons = ({
     () => [...DESKTOP_APPS.map((a) => a.id), ...shortcuts.map((s) => s.id)],
     [shortcuts],
   );
+  const allItemIdSet = useMemo(() => new Set(allItemIds), [allItemIds]);
+
+  // 快捷方式被删除或外部变更后，清理已失效的选中项
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => allItemIdSet.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+    if (renamingId && !allItemIdSet.has(renamingId)) {
+      setRenamingId(null);
+    }
+  }, [allItemIdSet, renamingId]);
+
+  const openItemById = useCallback(
+    (itemId: string) => {
+      const shortcut = shortcutById.get(itemId);
+      if (shortcut) {
+        onLaunchShortcut(shortcut);
+        return;
+      }
+      if (BUILTIN_APP_ID_SET.has(itemId)) {
+        onLaunch(itemId as DesktopAppId);
+      }
+    },
+    [onLaunch, onLaunchShortcut, shortcutById],
+  );
+
+  // 焦点离开桌面（点击窗口、任务栏、开始菜单、弹窗或键盘焦点移出）时取消桌面图标选择
+  useEffect(() => {
+    if (selectedIds.length === 0 && !renamingId) return;
+
+    const isInsideDesktopInteraction = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Node)) return false;
+      if (desktopSurfaceRef?.current && target === desktopSurfaceRef.current) {
+        return true;
+      }
+      if (target instanceof Element) {
+        if (target.closest("[data-desktop-icon]") || target.closest("[data-desktop-context-menu]")) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const clearIfOutside = (event: Event) => {
+      if (isInsideDesktopInteraction(event.target)) return;
+      setSelectedIds([]);
+      setRenamingId(null);
+    };
+
+    window.addEventListener("pointerdown", clearIfOutside, true);
+    document.addEventListener("focusin", clearIfOutside, true);
+    return () => {
+      window.removeEventListener("pointerdown", clearIfOutside, true);
+      document.removeEventListener("focusin", clearIfOutside, true);
+    };
+  }, [desktopSurfaceRef, renamingId, selectedIds.length]);
 
   useEffect(() => {
     if (clearSelectionSignal > 0) {
@@ -481,15 +538,41 @@ const DesktopIcons = ({
     setRenamingId(null);
   };
 
+  const contextMenuSelectionIds = useMemo(() => {
+    if (!contextMenu?.itemId) return [];
+    if (selectedIds.includes(contextMenu.itemId)) {
+      return selectedIds.filter((id) => allItemIdSet.has(id));
+    }
+    return allItemIdSet.has(contextMenu.itemId) ? [contextMenu.itemId] : [];
+  }, [allItemIdSet, contextMenu, selectedIds]);
+
+  const contextMenuDeletableShortcutIds = useMemo(
+    () => contextMenuSelectionIds.filter((id) => shortcutById.has(id)),
+    [contextMenuSelectionIds, shortcutById],
+  );
+
+  const isMultiContext = contextMenuSelectionIds.length > 1;
+
   const menuStyle = useMemo(() => {
     if (!contextMenu) return undefined;
-    const isShortcut = Boolean(contextMenu.itemId && shortcutById.has(contextMenu.itemId));
-    const menuW = 224;
-    const menuH = isShortcut ? 344 : contextMenu.itemId ? 286 : 244;
+    const hasOpen = contextMenuSelectionIds.length > 0;
+    const hasRename = !isMultiContext && Boolean(contextMenu.itemId && shortcutById.has(contextMenu.itemId));
+    const hasDelete = contextMenuDeletableShortcutIds.length > 0;
+    const menuW = 232;
+    const extraH = (hasOpen ? 42 : 0) + (hasRename ? 30 : 0) + (hasDelete ? 30 : 0);
+    const menuH = 244 + extraH;
     const left = Math.max(8, Math.min(contextMenu.x, viewportWidth - menuW - 8));
     const top = Math.max(8, Math.min(contextMenu.y, viewportHeight - TASKBAR_HEIGHT - menuH - 8));
     return { left, top, width: menuW };
-  }, [contextMenu, shortcutById, viewportHeight, viewportWidth]);
+  }, [
+    contextMenu,
+    contextMenuDeletableShortcutIds.length,
+    contextMenuSelectionIds.length,
+    isMultiContext,
+    shortcutById,
+    viewportHeight,
+    viewportWidth,
+  ]);
 
   const contextMenuApp =
     contextMenu?.itemId && BUILTIN_APP_ID_SET.has(contextMenu.itemId)
@@ -631,18 +714,18 @@ const DesktopIcons = ({
         onKeyDown={(event) => {
           if (renamingId === itemId) return;
           if (event.key === "Delete" || event.key === "Backspace") {
-            const deletable = (selectedIds.includes(itemId) ? selectedIds : [itemId]).filter(
-              (id) => shortcutById.has(id),
-            );
+            const targetIds = selectedIds.includes(itemId) ? selectedIds : [itemId];
+            const deletable = targetIds.filter((id) => shortcutById.has(id));
             if (deletable.length > 0) {
               event.preventDefault();
               event.stopPropagation();
+              const deletableSet = new Set(deletable);
               onDeleteShortcuts(deletable);
-              setSelectedIds([]);
+              setSelectedIds((prev) => prev.filter((id) => !deletableSet.has(id)));
             }
             return;
           }
-          if (event.key === "F2" && shortcut) {
+          if (event.key === "F2" && shortcut && selectedIds.length <= 1) {
             event.preventDefault();
             event.stopPropagation();
             setRenamingId(shortcut.id);
@@ -675,7 +758,11 @@ const DesktopIcons = ({
           }
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            openItem();
+            const toOpen =
+              selectedIds.includes(itemId) && selectedIds.length > 1
+                ? selectedIds
+                : [itemId];
+            for (const id of toOpen) openItemById(id);
           }
         }}
         style={{
@@ -718,12 +805,12 @@ const DesktopIcons = ({
               );
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            className={`absolute left-1 top-1 z-10 inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[4px] border transition-opacity ${
+            className={`absolute left-1 top-1 z-10 inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[4px] border backdrop-blur-sm transition-[opacity,background-color,border-color,transform] duration-150 ${
               selected
-                ? "border-[#55a7e0] bg-[#55a7e0] text-[#08121c] opacity-100"
+                ? "border-[#55a7e0] bg-[#55a7e0] text-[#08121c] opacity-100 shadow-sm"
                 : selectedIds.length > 0
-                  ? "border-white/30 bg-black/45 opacity-80 hover:border-white/70 hover:opacity-100"
-                  : "border-white/30 bg-black/45 opacity-0 hover:border-white/70 hover:opacity-100 focus-visible:opacity-100"
+                  ? "border-white/35 bg-black/50 opacity-85 hover:border-white/80 hover:opacity-100"
+                  : "border-white/35 bg-black/50 opacity-0 group-hover:opacity-85 group-focus-visible:opacity-85 hover:!border-white/80 hover:!opacity-100"
             }`}
           >
             {selected && <Check size={11} strokeWidth={3} />}
@@ -836,7 +923,7 @@ const DesktopIcons = ({
             onContextMenu={(e) => e.preventDefault()}
             className="fixed z-[100030] rounded-[10px] border border-white/[0.14] bg-[#1a1c22]/92 p-1.5 text-xs text-neutral-100 shadow-[0_18px_42px_rgba(0,0,0,0.58)] backdrop-blur-xl"
           >
-            {(contextMenuApp || contextMenuShortcut) && (
+            {(contextMenuSelectionIds.length > 0) && (
               <>
                 <button
                   type="button"
@@ -844,53 +931,66 @@ const DesktopIcons = ({
                   data-desktop-menu-action="open"
                   onClick={() => {
                     onContextMenuChange(null);
-                    if (contextMenuShortcut) onLaunchShortcut(contextMenuShortcut);
-                    else if (contextMenuApp) onLaunch(contextMenuApp.id);
+                    for (const id of contextMenuSelectionIds) {
+                      openItemById(id);
+                    }
                   }}
                   className="flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left font-medium text-white hover:bg-[#55a7e0]/22"
                 >
                   <ExternalLink size={13} className="text-[#55a7e0]" />
                   <span className="truncate">
-                    {t("terminal.desktop.icons.open_app", "Open {{name}}", {
-                      name: contextMenuShortcut
-                        ? contextMenuShortcut.label
-                        : t(contextMenuApp!.labelKey, contextMenuApp!.fallbackLabel),
-                    })}
+                    {isMultiContext
+                      ? t("terminal.desktop.icons.open_multiple", "Open ({{count}})", {
+                          count: contextMenuSelectionIds.length,
+                        })
+                      : t("terminal.desktop.icons.open_app", "Open {{name}}", {
+                          name: contextMenuShortcut
+                            ? contextMenuShortcut.label
+                            : contextMenuApp
+                              ? t(contextMenuApp.labelKey, contextMenuApp.fallbackLabel)
+                              : "",
+                        })}
                   </span>
                 </button>
-                {contextMenuShortcut && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-desktop-menu-action="rename-shortcut"
-                      onClick={() => {
-                        onContextMenuChange(null);
-                        setRenamingId(contextMenuShortcut.id);
-                        setRenameDraft(contextMenuShortcut.label);
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left text-neutral-200 hover:bg-white/[0.09]"
-                    >
-                      <Pencil size={13} className="text-neutral-400" />
-                      {t("terminal.desktop.icons.rename_shortcut", "Rename shortcut")}
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-desktop-menu-action="delete-shortcut"
-                      onClick={() => {
-                        onContextMenuChange(null);
-                        onDeleteShortcuts([contextMenuShortcut.id]);
-                        setSelectedIds((prev) =>
-                          prev.filter((id) => id !== contextMenuShortcut.id),
-                        );
-                      }}
-                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left text-[#f48771] hover:bg-red-500/15"
-                    >
-                      <Trash2 size={13} />
-                      {t("terminal.desktop.icons.delete_shortcut", "Delete shortcut")}
-                    </button>
-                  </>
+                {!isMultiContext && contextMenuShortcut && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-desktop-menu-action="rename-shortcut"
+                    onClick={() => {
+                      onContextMenuChange(null);
+                      setRenamingId(contextMenuShortcut.id);
+                      setRenameDraft(contextMenuShortcut.label);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left text-neutral-200 hover:bg-white/[0.09]"
+                  >
+                    <Pencil size={13} className="text-neutral-400" />
+                    {t("terminal.desktop.icons.rename_shortcut", "Rename shortcut")}
+                  </button>
+                )}
+                {contextMenuDeletableShortcutIds.length > 0 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-desktop-menu-action="delete-shortcut"
+                    onClick={() => {
+                      const idsToDelete = contextMenuDeletableShortcutIds;
+                      const deleteSet = new Set(idsToDelete);
+                      onContextMenuChange(null);
+                      onDeleteShortcuts(idsToDelete);
+                      setSelectedIds((prev) => prev.filter((id) => !deleteSet.has(id)));
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-1.5 text-left text-[#f48771] hover:bg-red-500/15"
+                  >
+                    <Trash2 size={13} />
+                    {contextMenuDeletableShortcutIds.length > 1
+                      ? t(
+                          "terminal.desktop.icons.delete_shortcuts",
+                          "Delete shortcuts ({{count}})",
+                          { count: contextMenuDeletableShortcutIds.length },
+                        )
+                      : t("terminal.desktop.icons.delete_shortcut", "Delete shortcut")}
+                  </button>
                 )}
                 <div className="my-1 h-px bg-white/[0.08]" />
               </>

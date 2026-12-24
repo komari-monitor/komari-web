@@ -11,6 +11,7 @@ import {
   Folder,
   FolderOpen,
   Link2,
+  Minus,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Skeletonize, skeletonText } from "@/components/ui/skeleton";
@@ -344,6 +345,13 @@ export function ExplorerContentView({
     );
   }
 
+  const visibleSelectedCount = files.reduce(
+    (count, file) => count + (selectedPathsSet.has(file.path) ? 1 : 0),
+    0,
+  );
+  const allVisibleSelected = files.length > 0 && visibleSelectedCount === files.length;
+  const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
+
   return (
     <div
       ref={containerRef}
@@ -387,23 +395,26 @@ export function ExplorerContentView({
                   type="button"
                   role="checkbox"
                   data-explorer-select-all="true"
-                  aria-checked={files.length > 0 && selectedPathsSet.size === files.length}
+                  aria-checked={
+                    allVisibleSelected
+                      ? true
+                      : someVisibleSelected
+                        ? "mixed"
+                        : false
+                  }
                   aria-label={t("file_manager.explorer.select_all", "Select all")}
                   onClick={(event) => {
                     event.stopPropagation();
                     onToggleSelectAll();
                   }}
                   className={`mr-1 ml-1 inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border transition-opacity ${
-                    files.length > 0 && selectedPathsSet.size === files.length
+                    allVisibleSelected || someVisibleSelected
                       ? "border-[#55a7e0] bg-[#55a7e0] text-[#08121c] opacity-100"
-                      : selectedPathsSet.size > 0
-                        ? "border-white/25 bg-transparent opacity-80 hover:border-white/60 hover:opacity-100"
-                        : "border-white/25 bg-transparent opacity-0 hover:border-white/60 hover:opacity-100 focus-visible:opacity-100"
+                      : "border-white/25 bg-transparent opacity-0 hover:border-white/60 hover:opacity-100 focus-visible:opacity-100"
                   }`}
                 >
-                  {files.length > 0 && selectedPathsSet.size === files.length && (
-                    <Check size={10} strokeWidth={3} />
-                  )}
+                  {allVisibleSelected && <Check size={10} strokeWidth={3} />}
+                  {someVisibleSelected && <Minus size={10} strokeWidth={3} />}
                 </button>
               )}
               <button
@@ -581,7 +592,7 @@ export function ExplorerContentView({
                         className={`inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border transition-opacity ${
                           selected
                             ? "border-[#55a7e0] bg-[#55a7e0] text-[#08121c] opacity-100"
-                            : selectedPathsSet.size > 0
+                            : visibleSelectedCount > 0
                               ? "border-white/25 bg-black/20 opacity-80 hover:border-white/60 hover:opacity-100"
                               : "border-white/25 bg-black/20 opacity-0 hover:border-white/60 hover:opacity-100 focus-visible:opacity-100"
                         }`}
@@ -701,8 +712,12 @@ export function ExplorerContentView({
               <div
                 key={file.path}
                 data-file-path={file.path}
-                draggable={!marqueeActiveRef.current && renamingPath !== file.path}
+                draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
                 onDragStart={(event) => {
+                  if (marqueeTrackingRef.current) {
+                    event.preventDefault();
+                    return;
+                  }
                   event.dataTransfer.effectAllowed = "copyMove";
                   event.dataTransfer.setData("text/plain", encodeDragPaths(onStartInternalDrag(file)));
                   setRemoteFileDragData(event.dataTransfer, {
@@ -760,7 +775,7 @@ export function ExplorerContentView({
                     className={`inline-flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border transition-opacity ${
                       selected
                         ? "border-[#55a7e0] bg-[#55a7e0] text-[#08121c] opacity-100"
-                        : selectedPathsSet.size > 0
+                        : visibleSelectedCount > 0
                           ? "border-white/25 bg-black/20 opacity-80 hover:border-white/60 hover:opacity-100"
                           : "border-white/25 bg-black/20 opacity-0 hover:border-white/60 hover:opacity-100 focus-visible:opacity-100"
                     }`}
@@ -830,8 +845,12 @@ export function ExplorerContentView({
               <div
                 key={file.path}
                 data-file-path={file.path}
-                draggable={!marqueeActiveRef.current && renamingPath !== file.path}
+                draggable={!marqueeActiveRef.current && marqueeRect === null && renamingPath !== file.path}
                 onDragStart={(event) => {
+                  if (marqueeTrackingRef.current) {
+                    event.preventDefault();
+                    return;
+                  }
                   event.dataTransfer.effectAllowed = "copyMove";
                   event.dataTransfer.setData("text/plain", encodeDragPaths(onStartInternalDrag(file)));
                   setRemoteFileDragData(event.dataTransfer, {
@@ -889,7 +908,7 @@ export function ExplorerContentView({
                     className={`absolute left-1.5 top-1.5 z-10 inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[4px] border transition-opacity ${
                       selected
                         ? "border-[#55a7e0] bg-[#55a7e0] text-[#08121c] opacity-100"
-                        : selectedPathsSet.size > 0
+                        : visibleSelectedCount > 0
                           ? "border-white/25 bg-black/35 opacity-80 hover:border-white/60 hover:opacity-100"
                           : "border-white/25 bg-black/35 opacity-0 hover:border-white/60 hover:opacity-100 focus-visible:opacity-100"
                     }`}

@@ -289,6 +289,19 @@ body, * {
   opacity: 0.78;
 }
 
+.km-editor-markdown-preview .markdown-body {
+  color-scheme: dark;
+  --fgColor-default: #e6edf3;
+  --fgColor-muted: #9198a1;
+  --fgColor-accent: #4493f8;
+  --bgColor-default: #0d1117;
+  --bgColor-muted: #151b23;
+  --bgColor-neutral-muted: #656c7633;
+  --borderColor-default: #3d444d;
+  --borderColor-muted: #3d444db3;
+  --borderColor-accent-emphasis: #1f6feb;
+}
+
 .km-login-page {
   position: relative;
 }

@@ -610,7 +610,7 @@ export const languageFromPath = (path: string) => {
   return languages[extension] ?? "plaintext";
 };
 
-export type FilePreviewKind = "image" | "audio" | "video" | "pdf" | "office" | "html" | "text";
+export type FilePreviewKind = "image" | "audio" | "video" | "pdf" | "office" | "html" | "markdown" | "text";
 
 export const previewKindForFile = (
   path: string,

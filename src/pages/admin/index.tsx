@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { NodeDetailsProvider } from "@/contexts/NodeDetailsContext";
 import { Swap } from "@/components/motion";
 import { Skeletonize } from "@/components/ui/skeleton";
@@ -6,6 +6,7 @@ import { PLACEHOLDER_NODES } from "./servers/placeholderNodes";
 import useServerList from "./servers/useServerList";
 import EmptyNodesGuide from "./servers/EmptyNodesGuide";
 import Header from "./servers/Header";
+import BatchActionBar from "./servers/BatchActionBar";
 import NodeTable from "./servers/NodeTable";
 
 const NodeDetailsPage = () => {
@@ -21,6 +22,17 @@ const Layout = () => {
     useServerList();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
+
+  // 节点被删除或后台刷新消失后，清理已失效的选中 UUID
+  useEffect(() => {
+    if (pending || !Array.isArray(nodeDetail)) return;
+    const validIds = new Set(nodeDetail.map((node) => node.uuid));
+    setSelectedNodes((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [nodeDetail, pending]);
+
   const filteredNodes = useMemo(() => {
     if (!Array.isArray(nodeDetail)) return [];
     const query = searchTerm.trim().toLowerCase();
@@ -43,6 +55,23 @@ const Layout = () => {
       .sort((a, b) => a.weight - b.weight);
   }, [nodeDetail, searchTerm]);
 
+  const selectedNodeDetails = useMemo(() => {
+    if (selectedNodes.length === 0 || !Array.isArray(nodeDetail)) return [];
+    const selectedSet = new Set(selectedNodes);
+    return nodeDetail
+      .filter((node) => selectedSet.has(node.uuid))
+      .sort((a, b) => a.weight - b.weight);
+  }, [nodeDetail, selectedNodes]);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedNodes([]);
+  }, []);
+
+  const handleRemoveFromSelection = useCallback((uuids: string[]) => {
+    const removeSet = new Set(uuids);
+    setSelectedNodes((prev) => prev.filter((id) => !removeSet.has(id)));
+  }, []);
+
   if (error) return <div>{error}</div>;
 
   return (
@@ -50,10 +79,18 @@ const Layout = () => {
       <Header
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
-        selectedNodes={selectedNodes}
         settings={settings}
         settingsLoading={settingsLoading}
       />
+
+      {!isEmpty && !pending && (
+        <BatchActionBar
+          selectedNodes={selectedNodeDetails}
+          allNodes={Array.isArray(nodeDetail) ? nodeDetail : []}
+          onClearSelection={handleClearSelection}
+          onRemoveFromSelection={handleRemoveFromSelection}
+        />
+      )}
 
       {/*
         surface 层：空状态 <-> 列表交叉淡化，外层高度弹簧（Swap = AutoHeight + popLayout），

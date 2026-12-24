@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type KeyboardEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import Loading from "@/components/loading";
 import { NodeDetailsProvider, useNodeDetails } from "@/contexts/NodeDetailsContext";
 import { useTranslation } from "react-i18next";
@@ -42,10 +43,15 @@ const ExecPage = () => {
 
 const ExecContent = () => {
     const { t } = useTranslation();
+    const [searchParams] = useSearchParams();
     // 节点列表的加载/错误由 NodeSelector 自己显示（只有列表区是骨架），页面其余部分直接渲染
     const { nodeDetail } = useNodeDetails();
     const [command, setCommand] = useState("");
-    const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
+    const [selectedNodes, setSelectedNodes] = useState<string[]>(() => {
+        const raw = searchParams.get("clients");
+        if (!raw) return [];
+        return Array.from(new Set(raw.split(",").map((id) => id.trim()).filter(Boolean)));
+    });
     const [executing, setExecuting] = useState(false);
     const [results, setResults] = useState<TaskResult[]>([]);
     const [taskId, setTaskId] = useState<string | null>(null);

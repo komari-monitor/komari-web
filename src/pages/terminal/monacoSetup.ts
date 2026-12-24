@@ -1,6 +1,31 @@
 import { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor-codicon.css";
+// 同步注册所有受支持语言的轻量 register.js 声明（仅注册 id 与惰性 loader，
+// 真正的语法高亮词法定义仍由 Monaco 内置 LazyLanguageLoader 按需加载）。
+// 必须在 createModel 之前完成语言注册，否则模型会回退为 plaintext，
+// 后续再调用 setModelLanguage 无法可靠触发重新着色。
+import "monaco-editor/languages/definitions/cpp/register.js";
+import "monaco-editor/languages/definitions/csharp/register.js";
+import "monaco-editor/languages/definitions/css/register.js";
+import "monaco-editor/languages/definitions/dockerfile/register.js";
+import "monaco-editor/languages/definitions/go/register.js";
+import "monaco-editor/languages/definitions/html/register.js";
+import "monaco-editor/languages/definitions/ini/register.js";
+import "monaco-editor/languages/definitions/java/register.js";
+import "monaco-editor/languages/definitions/javascript/register.js";
+import "monaco-editor/languages/definitions/lua/register.js";
+import "monaco-editor/languages/definitions/markdown/register.js";
+import "monaco-editor/languages/definitions/php/register.js";
+import "monaco-editor/languages/definitions/powershell/register.js";
+import "monaco-editor/languages/definitions/python/register.js";
+import "monaco-editor/languages/definitions/ruby/register.js";
+import "monaco-editor/languages/definitions/rust/register.js";
+import "monaco-editor/languages/definitions/shell/register.js";
+import "monaco-editor/languages/definitions/sql/register.js";
+import "monaco-editor/languages/definitions/typescript/register.js";
+import "monaco-editor/languages/definitions/xml/register.js";
+import "monaco-editor/languages/definitions/yaml/register.js";
 import "monaco-editor/editor/browser/coreCommands.js";
 import "monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js";
 import "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
@@ -24,65 +49,88 @@ self.MonacoEnvironment = {
 
 loader.config({ monaco });
 
+// 注册 JSON / JSONC 词法高亮（内置 Monarch 定义，同步可用且无需额外 json.worker）
+monaco.languages.register({
+  id: "json",
+  extensions: [".json", ".jsonc", ".bowerrc", ".jshintrc", ".jscsrc", ".eslintrc", ".babelrc", ".har"],
+  aliases: ["JSON", "json", "jsonc"],
+  mimetypes: ["application/json"],
+});
+monaco.languages.setMonarchTokensProvider("json", {
+  defaultToken: "",
+  tokenPostfix: ".json",
+  brackets: [
+    { open: "{", close: "}", token: "delimiter.bracket" },
+    { open: "[", close: "]", token: "delimiter.array" },
+  ],
+  keywords: ["true", "false", "null"],
+  escapes: /\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4})/,
+  tokenizer: {
+    root: [
+      { include: "@whitespace" },
+      // 属性键："key":
+      [/"(?:[^"\\]|\\.)*"(?=\s*:)/, "string.key"],
+      // 普通字符串值
+      [/"/, "string.value", "@string"],
+      [/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number"],
+      [/[{}[\]()]/, "@brackets"],
+      [/:/, "delimiter.colon"],
+      [/,/, "delimiter.comma"],
+      [/\b(?:true|false|null)\b/, "keyword"],
+    ],
+    string: [
+      [/[^\\"]+/, "string.value"],
+      [/@escapes/, "string.escape"],
+      [/\\./, "string.escape.invalid"],
+      [/"/, "string.value", "@pop"],
+    ],
+    whitespace: [
+      [/[ \t\r\n]+/, ""],
+      [/\/\*/, "comment.block", "@comment"],
+      [/\/\/.*$/, "comment.line"],
+    ],
+    comment: [
+      [/[^/*]+/, "comment.block"],
+      [/\*\//, "comment.block", "@pop"],
+      [/[/*]/, "comment.block"],
+    ],
+  },
+});
+monaco.languages.onLanguageEncountered("json", () => {
+  monaco.languages.setLanguageConfiguration("json", {
+    wordPattern: /(-?\d*\.\d\w*)|([^`~!@#%^&*()\-=+[{\]}\\|;:'",.<>/?\s]+)/g,
+    comments: {
+      lineComment: "//",
+      blockComment: ["/*", "*/"],
+    },
+    brackets: [
+      ["{", "}"],
+      ["[", "]"],
+    ],
+    autoClosingPairs: [
+      { open: "{", close: "}" },
+      { open: "[", close: "]" },
+      { open: '"', close: '"' },
+    ],
+    surroundingPairs: [
+      { open: "{", close: "}" },
+      { open: "[", close: "]" },
+      { open: '"', close: '"' },
+    ],
+    folding: {
+      markers: {
+        start: /^\s*\/\/\s*#?region\b/,
+        end: /^\s*\/\/\s*#?endregion\b/,
+      },
+    },
+  });
+});
+
 registerMonacoModelDisposer((uris) => {
   for (const uri of uris) {
     const model = monaco.editor.getModel(monaco.Uri.parse(uri));
     model?.dispose();
   }
 });
-
-// 按需懒加载语言语法定义，避免打开工作台时一次性下载并解析全部 21 种语言高亮器
-const LANGUAGE_LOADERS: Record<string, () => Promise<unknown>> = {
-  c: () => import("monaco-editor/languages/definitions/cpp/register.js"),
-  cpp: () => import("monaco-editor/languages/definitions/cpp/register.js"),
-  csharp: () => import("monaco-editor/languages/definitions/csharp/register.js"),
-  css: () => import("monaco-editor/languages/definitions/css/register.js"),
-  dockerfile: () => import("monaco-editor/languages/definitions/dockerfile/register.js"),
-  go: () => import("monaco-editor/languages/definitions/go/register.js"),
-  html: () => import("monaco-editor/languages/definitions/html/register.js"),
-  ini: () => import("monaco-editor/languages/definitions/ini/register.js"),
-  java: () => import("monaco-editor/languages/definitions/java/register.js"),
-  javascript: () => import("monaco-editor/languages/definitions/javascript/register.js"),
-  lua: () => import("monaco-editor/languages/definitions/lua/register.js"),
-  markdown: () => import("monaco-editor/languages/definitions/markdown/register.js"),
-  php: () => import("monaco-editor/languages/definitions/php/register.js"),
-  powershell: () => import("monaco-editor/languages/definitions/powershell/register.js"),
-  python: () => import("monaco-editor/languages/definitions/python/register.js"),
-  ruby: () => import("monaco-editor/languages/definitions/ruby/register.js"),
-  rust: () => import("monaco-editor/languages/definitions/rust/register.js"),
-  shell: () => import("monaco-editor/languages/definitions/shell/register.js"),
-  sql: () => import("monaco-editor/languages/definitions/sql/register.js"),
-  typescript: () => import("monaco-editor/languages/definitions/typescript/register.js"),
-  xml: () => import("monaco-editor/languages/definitions/xml/register.js"),
-  yaml: () => import("monaco-editor/languages/definitions/yaml/register.js"),
-};
-
-const loadedLanguages = new Set<string>(["plaintext"]);
-const pendingLanguages = new Map<string, Promise<void>>();
-
-export function ensureMonacoLanguage(language: string): Promise<void> {
-  if (!language || loadedLanguages.has(language)) {
-    return Promise.resolve();
-  }
-  const existing = pendingLanguages.get(language);
-  if (existing) return existing;
-  const load = LANGUAGE_LOADERS[language];
-  if (!load) {
-    loadedLanguages.add(language);
-    return Promise.resolve();
-  }
-  const promise = load()
-    .then(() => {
-      loadedLanguages.add(language);
-    })
-    .catch(() => {
-      // 语言语法加载失败时降级为纯文本，不阻断编辑
-    })
-    .finally(() => {
-      pendingLanguages.delete(language);
-    });
-  pendingLanguages.set(language, promise);
-  return promise;
-}
 
 export { monaco };

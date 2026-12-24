@@ -197,7 +197,7 @@ export function ExplorerDetailsPane({
                 className="inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 rounded-[5px] border border-white/[0.12] bg-white/[0.06] px-2 text-[11px] text-neutral-100 hover:bg-white/[0.12]"
               >
                 <Copy size={12.5} />
-                {t("file_manager.copy_path", "Copy path")}
+                {t("file_manager.copy_paths", "Copy paths")}
               </button>
             </div>
           </div>

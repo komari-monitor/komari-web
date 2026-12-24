@@ -1,12 +1,9 @@
 import React, { useState } from "react";
 import { useNodeDetails } from "@/contexts/NodeDetailsContext";
-import { Flex, TextField, Button, Text, Dialog } from "@radix-ui/themes";
+import { Flex, TextField, Button, Dialog } from "@radix-ui/themes";
 import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AnimatePresence, motion } from "motion/react";
-import { FEEDBACK_MOTION, MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
-import { AnimatedNumber } from "@/components/motion";
 import PageHeader from "@/components/PageHeader";
 import { addClient } from "./api";
 import AutoDiscoverySection from "./AutoDiscoverySection";
@@ -14,13 +11,11 @@ import AutoDiscoverySection from "./AutoDiscoverySection";
 const Header = ({
   searchTerm,
   setSearchTerm,
-  selectedNodes,
   settings,
   settingsLoading,
 }: {
   searchTerm: string;
   setSearchTerm: (term: string) => void;
-  selectedNodes: string[];
   settings: any;
   settingsLoading: boolean;
 }) => {
@@ -48,28 +43,7 @@ const Header = ({
   };
   return (
     <PageHeader
-      title={
-        <>
-          {t("admin.nodeTable.nodeList")}
-          {/* feedback 层：勾选数量出现/消失轻弹，变化时数字滚动，不整块重画 */}
-          <AnimatePresence initial={false}>
-            {selectedNodes.length > 0 && (
-              <motion.span
-                key="selected-count"
-                className="ml-km-group inline-flex"
-                initial={FEEDBACK_MOTION.pop.initial}
-                animate={FEEDBACK_MOTION.pop.animate}
-                exit={FEEDBACK_MOTION.pop.exit}
-                transition={{ scale: MOTION_SPRING.pop, opacity: MOTION_TRANSITION.fade }}
-              >
-                <Text size="2" weight="regular">
-                  (<AnimatedNumber value={selectedNodes.length} /> selected)
-                </Text>
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </>
-      }
+      title={t("admin.nodeTable.nodeList")}
       actions={
         <>
           <TextField.Root

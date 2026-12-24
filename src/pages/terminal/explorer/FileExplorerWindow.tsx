@@ -642,28 +642,48 @@ export function FileExplorerWindow({
       return;
     }
     setSubmitting(true);
+    const failedPaths: string[] = [];
+    let successCount = 0;
+    let firstError: unknown = null;
     try {
       for (const source of clipboard.paths) {
         const target = joinPath(currentPath, pathBasename(source));
         if (target.toLowerCase() === source.toLowerCase()) continue;
-        if (clipboard.cut) {
-          await fileService.move(source, target);
-          onFileMutated?.({ type: "renamed", uuid, source, destination: target });
-        } else {
-          await fileService.copy(source, target);
-          onFileMutated?.({ type: "changed", uuid, path: currentPath });
+        try {
+          if (clipboard.cut) {
+            await fileService.move(source, target);
+            onFileMutated?.({ type: "renamed", uuid, source, destination: target });
+          } else {
+            await fileService.copy(source, target);
+            onFileMutated?.({ type: "changed", uuid, path: currentPath });
+          }
+          successCount += 1;
+        } catch (error) {
+          failedPaths.push(source);
+          if (firstError === null) firstError = error;
         }
       }
-      if (clipboard.cut) setClipboard(null);
+      if (clipboard.cut) {
+        setClipboard(failedPaths.length > 0 ? { ...clipboard, paths: failedPaths } : null);
+      }
       await refreshCurrent();
-      toast.success(t("file_manager.action_success", "File operation completed"));
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t("file_manager.action_failed", "File operation failed"),
-      );
-      await refreshCurrent();
+      if (failedPaths.length === 0) {
+        toast.success(t("file_manager.action_success", "File operation completed"));
+      } else if (successCount > 0) {
+        toast.warning(
+          t("file_manager.explorer.partial_action_failed", {
+            success: successCount,
+            failed: failedPaths.length,
+            defaultValue: `${successCount} succeeded, ${failedPaths.length} failed`,
+          }),
+        );
+      } else {
+        toast.error(
+          firstError instanceof Error
+            ? firstError.message
+            : t("file_manager.action_failed", "File operation failed"),
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -682,22 +702,46 @@ export function FileExplorerWindow({
         return;
       }
       setSubmitting(true);
+      const succeededPaths: string[] = [];
+      const failedPaths: string[] = [];
+      let firstError: unknown = null;
       try {
         for (const source of valid) {
           const target = joinPath(destDir, pathBasename(source));
-          await fileService.move(source, target);
-          onFileMutated?.({ type: "renamed", uuid, source, destination: target });
+          try {
+            await fileService.move(source, target);
+            onFileMutated?.({ type: "renamed", uuid, source, destination: target });
+            succeededPaths.push(source);
+          } catch (error) {
+            failedPaths.push(source);
+            if (firstError === null) firstError = error;
+          }
         }
-        clearSelection();
+        if (succeededPaths.length > 0) {
+          const succeededSet = new Set(succeededPaths);
+          setSelectedPaths(
+            activeTab.selectedPaths.filter((p) => !succeededSet.has(p)),
+            failedPaths[0] ?? null,
+          );
+        }
         await refreshCurrent();
-        toast.success(t("file_manager.action_success", "File operation completed"));
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : t("file_manager.action_failed", "File operation failed"),
-        );
-        await refreshCurrent();
+        if (failedPaths.length === 0) {
+          toast.success(t("file_manager.action_success", "File operation completed"));
+        } else if (succeededPaths.length > 0) {
+          toast.warning(
+            t("file_manager.explorer.partial_action_failed", {
+              success: succeededPaths.length,
+              failed: failedPaths.length,
+              defaultValue: `${succeededPaths.length} succeeded, ${failedPaths.length} failed`,
+            }),
+          );
+        } else {
+          toast.error(
+            firstError instanceof Error
+              ? firstError.message
+              : t("file_manager.action_failed", "File operation failed"),
+          );
+        }
       } finally {
         setSubmitting(false);
         setInternalDragActive(false);
@@ -705,7 +749,7 @@ export function FileExplorerWindow({
         internalDragPathsRef.current = null;
       }
     },
-    [clearSelection, fileService, onFileMutated, refreshCurrent, t, uuid],
+    [activeTab.selectedPaths, fileService, onFileMutated, refreshCurrent, setSelectedPaths, t, uuid],
   );
 
   const submitCreate = useCallback(async () => {
@@ -768,23 +812,54 @@ export function FileExplorerWindow({
     if (!uuid || pendingDeleteFiles.length === 0) return;
     setSubmitting(true);
     try {
-      await Promise.all(pendingDeleteFiles.map((file) => fileService.remove(file.path)));
-      onFileMutated?.({ type: "removed", uuid, paths: pendingDeleteFiles.map((f) => f.path) });
-      clearSelection();
-      await refreshCurrent();
-      toast.success(t("file_manager.action_success", "File operation completed"));
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t("file_manager.action_failed", "File operation failed"),
+      const results = await Promise.allSettled(
+        pendingDeleteFiles.map((file) => fileService.remove(file.path)),
       );
+      const removedPaths: string[] = [];
+      const failedPaths: string[] = [];
+      let firstError: unknown = null;
+      results.forEach((result, index) => {
+        const targetPath = pendingDeleteFiles[index].path;
+        if (result.status === "fulfilled") {
+          removedPaths.push(targetPath);
+        } else {
+          failedPaths.push(targetPath);
+          if (firstError === null) firstError = result.reason;
+        }
+      });
+
+      if (removedPaths.length > 0) {
+        onFileMutated?.({ type: "removed", uuid, paths: removedPaths });
+        const removedSet = new Set(removedPaths);
+        setSelectedPaths(
+          activeTab.selectedPaths.filter((p) => !removedSet.has(p)),
+          failedPaths[0] ?? null,
+        );
+      }
       await refreshCurrent();
+
+      if (failedPaths.length === 0) {
+        toast.success(t("file_manager.action_success", "File operation completed"));
+      } else if (removedPaths.length > 0) {
+        toast.warning(
+          t("file_manager.explorer.partial_action_failed", {
+            success: removedPaths.length,
+            failed: failedPaths.length,
+            defaultValue: `${removedPaths.length} succeeded, ${failedPaths.length} failed`,
+          }),
+        );
+      } else {
+        toast.error(
+          firstError instanceof Error
+            ? firstError.message
+            : t("file_manager.action_failed", "File operation failed"),
+        );
+      }
     } finally {
       setPendingDeleteFiles([]);
       setSubmitting(false);
     }
-  }, [clearSelection, fileService, onFileMutated, pendingDeleteFiles, refreshCurrent, t, uuid]);
+  }, [activeTab.selectedPaths, fileService, onFileMutated, pendingDeleteFiles, refreshCurrent, setSelectedPaths, t, uuid]);
 
   const applyProperties = useCallback(
     async (
@@ -1033,7 +1108,23 @@ export function FileExplorerWindow({
             : Math.max(0, Math.min(visibleFiles.length - 1, curIdx + delta));
         const nextFile = visibleFiles[nextIdx];
         if (!nextFile) return;
-        setSelectedPaths([nextFile.path], nextFile.path);
+        if (event.shiftKey) {
+          const anchorIdx = activeTab.anchorPath
+            ? visibleFiles.findIndex((f) => f.path === activeTab.anchorPath)
+            : curIdx >= 0
+              ? curIdx
+              : nextIdx;
+          const safeAnchorIdx = anchorIdx >= 0 ? anchorIdx : nextIdx;
+          const [start, end] =
+            nextIdx < safeAnchorIdx ? [nextIdx, safeAnchorIdx] : [safeAnchorIdx, nextIdx];
+          const rangePaths = visibleFiles.slice(start, end + 1).map((f) => f.path);
+          // 将最新移动到的焦点放到数组末尾，便于连续 Shift+方向键扩展或收缩
+          const ordered =
+            nextIdx >= safeAnchorIdx ? rangePaths : [...rangePaths].reverse();
+          setSelectedPaths(ordered, visibleFiles[safeAnchorIdx].path);
+        } else {
+          setSelectedPaths([nextFile.path], nextFile.path);
+        }
         const el = contentContainerRef.current?.querySelector<HTMLElement>(
           `[data-file-path="${CSS.escape(nextFile.path)}"]`,
         );
@@ -1042,13 +1133,32 @@ export function FileExplorerWindow({
       }
       if (event.key === "Home" && visibleFiles.length > 0) {
         event.preventDefault();
-        setSelectedPaths([visibleFiles[0].path], visibleFiles[0].path);
+        if (event.shiftKey) {
+          const anchorIdx = activeTab.anchorPath
+            ? visibleFiles.findIndex((f) => f.path === activeTab.anchorPath)
+            : 0;
+          const safeAnchorIdx = anchorIdx >= 0 ? anchorIdx : 0;
+          const rangePaths = visibleFiles.slice(0, safeAnchorIdx + 1).map((f) => f.path).reverse();
+          setSelectedPaths(rangePaths, visibleFiles[safeAnchorIdx].path);
+        } else {
+          setSelectedPaths([visibleFiles[0].path], visibleFiles[0].path);
+        }
         return;
       }
       if (event.key === "End" && visibleFiles.length > 0) {
         event.preventDefault();
-        const last = visibleFiles[visibleFiles.length - 1];
-        setSelectedPaths([last.path], last.path);
+        const lastIdx = visibleFiles.length - 1;
+        const last = visibleFiles[lastIdx];
+        if (event.shiftKey) {
+          const anchorIdx = activeTab.anchorPath
+            ? visibleFiles.findIndex((f) => f.path === activeTab.anchorPath)
+            : lastIdx;
+          const safeAnchorIdx = anchorIdx >= 0 ? anchorIdx : lastIdx;
+          const rangePaths = visibleFiles.slice(safeAnchorIdx, lastIdx + 1).map((f) => f.path);
+          setSelectedPaths(rangePaths, visibleFiles[safeAnchorIdx].path);
+        } else {
+          setSelectedPaths([last.path], last.path);
+        }
         return;
       }
       if (event.key === "Escape") {
@@ -1059,6 +1169,7 @@ export function FileExplorerWindow({
       }
     },
     [
+      activeTab.anchorPath,
       activeTab.id,
       activeTab.searchResult,
       activeTab.selectedPaths,
@@ -1132,19 +1243,21 @@ export function FileExplorerWindow({
 
     const activeSelection = selectedPathsSet.has(file.path) ? selectedFiles : [file];
     const multiple = activeSelection.length > 1;
+    const selectedDirs = activeSelection.filter((i) => i.is_dir);
+    const downloadableFiles = activeSelection.filter((i) => !i.is_dir);
     const items: ContextMenuItemConfig[] = [];
 
-    if (file.is_dir) {
-      items.push(
-        { key: "open", label: t("file_manager.open", "Open"), icon: <FolderOpen size={14} />, onSelect: () => navigateTo(file.path) },
-        { key: "open-tab", label: t("file_manager.explorer.open_in_new_tab", "Open in new tab"), icon: <ExternalLink size={14} />, onSelect: () => handleNewTab(file.path) },
-        ...(onOpenTerminalRef.current
-          ? [{ key: "open-term", label: t("file_manager.explorer.open_in_terminal", "Open in Terminal"), icon: <SquareTerminal size={14} />, onSelect: () => onOpenTerminalRef.current?.(file.path) }]
-          : []),
-        { key: "upload-dir", label: t("file_manager.upload", "Upload here"), icon: <Upload size={14} />, separatorBefore: true, onSelect: () => { uploadTargetRef.current = file.path; uploadInputRef.current?.click(); } },
-      );
-    } else {
-      if (!multiple) {
+    if (!multiple) {
+      if (file.is_dir) {
+        items.push(
+          { key: "open", label: t("file_manager.open", "Open"), icon: <FolderOpen size={14} />, onSelect: () => navigateTo(file.path) },
+          { key: "open-tab", label: t("file_manager.explorer.open_in_new_tab", "Open in new tab"), icon: <ExternalLink size={14} />, onSelect: () => handleNewTab(file.path) },
+          ...(onOpenTerminalRef.current
+            ? [{ key: "open-term", label: t("file_manager.explorer.open_in_terminal", "Open in Terminal"), icon: <SquareTerminal size={14} />, onSelect: () => onOpenTerminalRef.current?.(file.path) }]
+            : []),
+          { key: "upload-dir", label: t("file_manager.upload", "Upload here"), icon: <Upload size={14} />, separatorBefore: true, onSelect: () => { uploadTargetRef.current = file.path; uploadInputRef.current?.click(); } },
+        );
+      } else {
         items.push(
           { key: "open-editor", label: t("file_manager.open_in_editor", "Open in editor"), icon: <FileCode2 size={14} />, onSelect: () => void openFile(file, 1, 0, false) },
           ...(onOpenInEditorRef.current
@@ -1152,14 +1265,28 @@ export function FileExplorerWindow({
             : []),
         );
       }
+    } else if (selectedDirs.length > 0) {
+      items.push({
+        key: "open-tabs",
+        label:
+          selectedDirs.length > 1
+            ? `${t("file_manager.explorer.open_in_new_tab", "Open in new tab")} (${selectedDirs.length})`
+            : t("file_manager.explorer.open_in_new_tab", "Open in new tab"),
+        icon: <ExternalLink size={14} />,
+        onSelect: () => {
+          for (const dir of selectedDirs) handleNewTab(dir.path);
+        },
+      });
+    }
+
+    if (downloadableFiles.length > 0) {
       items.push({
         key: "download",
         label: multiple
-          ? `${t("file_manager.download", "Download")} (${activeSelection.filter((i) => !i.is_dir).length})`
+          ? `${t("file_manager.download", "Download")} (${downloadableFiles.length})`
           : t("file_manager.download", "Download"),
         icon: <Download size={14} />,
-        disabled: !activeSelection.some((i) => !i.is_dir),
-        onSelect: () => downloadFiles(activeSelection),
+        onSelect: () => downloadFiles(downloadableFiles),
       });
     }
 
@@ -1589,7 +1716,7 @@ export function FileExplorerWindow({
             setSelectedPaths(next, next.at(-1) ?? null);
           }}
           onToggleSelectAll={() => {
-            if (visibleFiles.length > 0 && selectedPathsSet.size === visibleFiles.length) {
+            if (visibleFiles.length > 0 && selectedFiles.length === visibleFiles.length) {
               clearSelection();
             } else {
               setSelectedPaths(visibleFiles.map((f) => f.path), visibleFiles[0]?.path ?? null);

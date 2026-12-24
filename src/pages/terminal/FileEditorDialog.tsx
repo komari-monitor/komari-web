@@ -140,6 +140,12 @@ import {
 import type { DesktopPreferences } from "./desktop/desktopTypes";
 
 const LazyMonacoCodeEditor = lazy(preloadMonacoEditor);
+const LazyMarkdownRenderer = lazy(() => import("@/components/MarkdownRenderer"));
+
+const isTextLikeDocumentKind = (
+  kind: DocumentKind | FilePreviewKind,
+): kind is "text" | "html" | "markdown" =>
+  kind === "text" || kind === "html" || kind === "markdown";
 
 type DocumentKind = FilePreviewKind | "too-large" | "error";
 
@@ -262,6 +268,7 @@ const OPEN_WITH_MODES: Array<{
 }> = [
   { kind: "text", i18nKey: "file_manager.editor.open_with_modes.text", fallback: "Text" },
   { kind: "html", i18nKey: "file_manager.editor.open_with_modes.html", fallback: "HTML Preview" },
+  { kind: "markdown", i18nKey: "file_manager.editor.open_with_modes.markdown", fallback: "Markdown Preview" },
   { kind: "image", i18nKey: "file_manager.editor.open_with_modes.image", fallback: "Image" },
   { kind: "audio", i18nKey: "file_manager.editor.open_with_modes.audio", fallback: "Audio" },
   { kind: "video", i18nKey: "file_manager.editor.open_with_modes.video", fallback: "Video" },
@@ -891,7 +898,7 @@ const FileEditorDialog = ({
    * Guarded by a per-path monotonic token so switching viewer modes mid-flight drops stale reads.
    */
   const loadDocumentAsText = useCallback(
-    async (rawPath: string, line = 1, targetKind: "text" | "html" = "text") => {
+    async (rawPath: string, line = 1, targetKind: "text" | "html" | "markdown" = "text") => {
       const path = normalizeRemotePath(rawPath);
       const token = (openModeRequestTokenRef.current.get(path) ?? 0) + 1;
       openModeRequestTokenRef.current.set(path, token);
@@ -1243,7 +1250,7 @@ const FileEditorDialog = ({
       const document = documentsRef.current.find((item) => item.path === path);
       if (
         !document ||
-        (document.kind !== "text" && document.kind !== "html" && document.content === document.savedContent)
+        (!isTextLikeDocumentKind(document.kind) && document.content === document.savedContent)
       ) {
         return true;
       }
@@ -1538,7 +1545,7 @@ const FileEditorDialog = ({
           key: "save",
           label: t("file_manager.editor.save", "Save"),
           icon: <Save size={14} />,
-          disabled: (document.kind !== "text" && document.kind !== "html") || !dirty,
+          disabled: !isTextLikeDocumentKind(document.kind) || !dirty,
           onSelect: () => void saveDocument(path),
         },
         {
@@ -1762,7 +1769,7 @@ const FileEditorDialog = ({
       const doc = documentsRef.current.find((item) => item.path === path);
       if (!doc || doc.kind === targetKind) return;
 
-      if (targetKind !== "text" && targetKind !== "html") {
+      if (!isTextLikeDocumentKind(targetKind)) {
         openModeRequestTokenRef.current.set(
           path,
           (openModeRequestTokenRef.current.get(path) ?? 0) + 1,
@@ -1826,7 +1833,7 @@ const FileEditorDialog = ({
 
   const reopenDocumentWithEncoding = useCallback((path: string, encoding: RemoteTextEncoding) => {
     const document = documentsRef.current.find((item) => item.path === path);
-    if (!document || (document.kind !== "text" && document.kind !== "html") || !document.sourceBytes) return;
+    if (!document || !isTextLikeDocumentKind(document.kind) || !document.sourceBytes) return;
     try {
       const content = decodeRemoteTextBytes(document.sourceBytes, encoding);
       setDocuments((current) =>
@@ -1854,7 +1861,7 @@ const FileEditorDialog = ({
     const path = activePathRef.current;
     if (!path) return;
     const document = documentsRef.current.find((item) => item.path === path);
-    if (!document || (document.kind !== "text" && document.kind !== "html")) return;
+    if (!document || !isTextLikeDocumentKind(document.kind)) return;
     if (document.content !== document.savedContent) {
       setPendingEncodingReopen({ path, encoding });
       return;
@@ -1910,7 +1917,7 @@ const FileEditorDialog = ({
             }
           },
         }));
-      const encodingDisabled = !activeDocument || (activeDocument.kind !== "text" && activeDocument.kind !== "html");
+      const encodingDisabled = !activeDocument || !isTextLikeDocumentKind(activeDocument.kind);
       return [
         {
           key: "encoding-reopen",
@@ -2382,7 +2389,7 @@ const FileEditorDialog = ({
               className={editorIconButton}
               disabled={
                 !activeDocument ||
-                (activeDocument.kind !== "text" && activeDocument.kind !== "html") ||
+                !isTextLikeDocumentKind(activeDocument.kind) ||
                 activeDocument.content === activeDocument.savedContent ||
                 savingPaths.has(activeDocument.path)
               }
@@ -2948,6 +2955,42 @@ const FileEditorDialog = ({
                       </button>
                     </div>
                   )}
+                  {(activeDocument.language === "markdown" ||
+                    /\.(?:md|markdown|mdown|mkdn|mkd)$/i.test(activeDocument.name) ||
+                    activeDocument.kind === "markdown") && (
+                    <div className="ml-2 flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openWithKind(
+                            activeDocument.kind === "markdown" ? "text" : "markdown",
+                          )
+                        }
+                        className={`inline-flex h-5 items-center gap-1 rounded-[3px] border px-1.5 text-[11px] transition-colors ${
+                          activeDocument.kind === "markdown"
+                            ? "border-[#55a7e0]/50 bg-[#007acc]/25 text-[#8cc8f5] hover:bg-[#007acc]/35"
+                            : "border-white/[0.1] bg-white/[0.04] text-neutral-300 hover:bg-white/[0.1] hover:text-white"
+                        }`}
+                        title={
+                          activeDocument.kind === "markdown"
+                            ? t("file_manager.editor.back_to_code", "Edit Code")
+                            : t("file_manager.editor.open_with_modes.markdown", "Markdown Preview")
+                        }
+                      >
+                        {activeDocument.kind === "markdown" ? (
+                          <>
+                            <Code2 size={12} />
+                            <span>{t("file_manager.editor.back_to_code", "Edit Code")}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye size={12} />
+                            <span>{t("file_manager.editor.preview", "Preview")}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -3256,6 +3299,27 @@ const FileEditorDialog = ({
                     sandbox="allow-scripts allow-forms allow-popups allow-modals"
                     className="h-full w-full border-0 bg-white"
                   />
+                )}
+                {activeDocument && !activeDocument.loading && activeDocument.kind === "markdown" && (
+                  <div
+                    data-theme="dark"
+                    className={`km-editor-markdown-preview h-full w-full overflow-y-auto px-6 py-5 ${
+                      hasBackground ? "bg-[#0d1117]/70 backdrop-blur-[4px]" : "bg-[#0d1117]"
+                    }`}
+                  >
+                    <article className="markdown-body mx-auto max-w-4xl !bg-transparent !text-[#e6edf3]">
+                      <Suspense
+                        fallback={
+                          <div className="flex items-center gap-2 text-xs text-neutral-400">
+                            <Loader2 size={14} className="animate-spin text-[#55a7e0]" />
+                            <span>{t("loading", "Loading...")}</span>
+                          </div>
+                        }
+                      >
+                        <LazyMarkdownRenderer>{activeDocument.content}</LazyMarkdownRenderer>
+                      </Suspense>
+                    </article>
+                  </div>
                 )}
                 {activeDocument?.kind === "too-large" && (
                   <div className="flex h-full flex-col items-center justify-center gap-3 text-[#a7a7a7]">

@@ -1,6 +1,6 @@
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
-import { ensureMonacoLanguage, monaco } from "./monacoSetup";
+import { monaco } from "./monacoSetup";
 
 export interface MonacoEditorState {
   hasSelection: boolean;
@@ -89,12 +89,10 @@ const MonacoCodeEditor = forwardRef<MonacoEditorHandle, MonacoCodeEditorProps>(
     }, []);
 
     const applyLanguage = useCallback((lang: string) => {
-      void ensureMonacoLanguage(lang).then(() => {
-        const model = editorRef.current?.getModel();
-        if (model && !model.isDisposed()) {
-          monaco.editor.setModelLanguage(model, lang);
-        }
-      });
+      const model = editorRef.current?.getModel();
+      if (model && !model.isDisposed() && model.getLanguageId() !== lang) {
+        monaco.editor.setModelLanguage(model, lang);
+      }
     }, []);
 
     useEffect(() => {

@@ -93,10 +93,31 @@ const NodeTable = ({
     [localNodes],
   );
 
-  // 更新全选逻辑，使用 localNodes
+  const visibleSelectedCount = useMemo(
+    () => localNodes.reduce((count, node) => count + (selectedSet.has(node.uuid) ? 1 : 0), 0),
+    [localNodes, selectedSet],
+  );
+  const headerCheckboxState: boolean | "indeterminate" =
+    localNodes.length === 0 || visibleSelectedCount === 0
+      ? false
+      : visibleSelectedCount === localNodes.length
+        ? true
+        : "indeterminate";
+
+  // 全选/取消全选仅作用于当前可见行（localNodes），避免误清搜索结果外的选中项
   const handleSelectAll = useCallback(
-    (checked: boolean) => {
-      setSelectedNodes(checked ? localNodes.map((node) => node.uuid) : []);
+    (checked: boolean | "indeterminate") => {
+      const visibleIds = localNodes.map((node) => node.uuid);
+      if (checked === true) {
+        setSelectedNodes((prev) => {
+          const next = new Set(prev);
+          for (const id of visibleIds) next.add(id);
+          return Array.from(next);
+        });
+      } else {
+        const visibleSet = new Set(visibleIds);
+        setSelectedNodes((prev) => prev.filter((id) => !visibleSet.has(id)));
+      }
     },
     [localNodes, setSelectedNodes],
   );
@@ -131,10 +152,7 @@ const NodeTable = ({
               <TableHead></TableHead>
               <TableHead>
                 <Checkbox
-                  checked={
-                    selectedNodes.length === localNodes.length &&
-                    localNodes.length > 0
-                  }
+                  checked={headerCheckboxState}
                   onCheckedChange={handleSelectAll}
                 />
               </TableHead>

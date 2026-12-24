@@ -1,4 +1,5 @@
 import { ApiError, api } from "@/lib/http";
+import { getRPC2Client } from "@/contexts/RPC2Context";
 
 /**
  * 服务器列表页用到的 /api/admin/client/* 接口。
@@ -97,3 +98,69 @@ export const calibrateClientTrafficLedger = (uuid: string, data: ClientTrafficCa
 
 export const resetClientTrafficLedger = (uuid: string) =>
   api.postData<unknown>(`/api/admin/client/${encodeURIComponent(uuid)}/traffic/reset`, {});
+
+/** 严格删除节点：HTTP 非 2xx 时抛出错误，供批量删除逐台统计结果 */
+export const removeClientStrict = (uuid: string) =>
+  api.post(`/api/admin/client/${encodeURIComponent(uuid)}/remove`, undefined, { expectSuccess: false });
+
+/** 通过 JSON-RPC 2.0 请求单个在线 v2 Agent 切换版本 */
+export const switchAgentVersion = (uuid: string, version: string) =>
+  getRPC2Client().call<{ uuid: string; version: string }, { queued: boolean }>(
+    "admin:switchAgentVersion",
+    { uuid, version },
+  );
+
+export interface AgentReleaseItem {
+  tag_name: string;
+  name: string;
+  prerelease: boolean;
+  published_at: string;
+  isSnapshot: boolean;
+}
+
+const AGENT_RELEASES_URL =
+  "https://api.github.com/repos/komari-monitor/komari-agent/releases?per_page=100";
+const AGENT_RELEASES_CACHE_TTL = 5 * 60 * 1000;
+
+let agentReleasesCache: { data: AgentReleaseItem[]; fetchedAt: number } | null = null;
+
+export async function fetchAgentReleases(forceRefresh = false): Promise<AgentReleaseItem[]> {
+  if (
+    !forceRefresh &&
+    agentReleasesCache &&
+    Date.now() - agentReleasesCache.fetchedAt < AGENT_RELEASES_CACHE_TTL
+  ) {
+    return agentReleasesCache.data;
+  }
+
+  const resp = await fetch(AGENT_RELEASES_URL, {
+    headers: { Accept: "application/vnd.github+json" },
+    cache: "no-cache",
+  });
+  if (!resp.ok) {
+    throw new Error(`GitHub HTTP ${resp.status}`);
+  }
+  const raw: Array<{
+    tag_name?: string;
+    name?: string;
+    draft?: boolean;
+    prerelease?: boolean;
+    published_at?: string;
+  }> = await resp.json();
+
+  const items: AgentReleaseItem[] = (Array.isArray(raw) ? raw : [])
+    .filter((r) => !r.draft && typeof r.tag_name === "string" && r.tag_name.trim() !== "")
+    .map((r) => {
+      const tag = r.tag_name!.trim();
+      return {
+        tag_name: tag,
+        name: (r.name || tag).trim(),
+        prerelease: Boolean(r.prerelease),
+        published_at: r.published_at || "",
+        isSnapshot: tag.startsWith("Snapshot-") || Boolean(r.prerelease),
+      };
+    });
+
+  agentReleasesCache = { data: items, fetchedAt: Date.now() };
+  return items;
+}
