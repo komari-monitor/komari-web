@@ -1063,12 +1063,12 @@
         "error": "错误",
         "html": "HTML 预览",
         "image": "图片",
+        "markdown": "Markdown 预览",
         "office": "Office",
         "pdf": "PDF",
         "text": "文本",
         "too_large": "过大",
-        "video": "视频",
-        "markdown": "Markdown 预览"
+        "video": "视频"
       },
       "outline": "大纲",
       "paste": "粘贴",
@@ -1127,6 +1127,7 @@
       "new_tab": "新建标签页 (Ctrl+T)",
       "open_in_new_tab": "在新标签页中打开",
       "open_in_terminal": "在终端中打开",
+      "partial_action_failed": "成功 {{success}} 项，失败 {{failed}} 项",
       "perm_exec": "执行 (x)",
       "perm_other": "其他用户",
       "perm_read": "读取 (r)",
@@ -1156,8 +1157,7 @@
       "view_details": "详细信息",
       "view_grid_lg": "大图标",
       "view_grid_md": "中等图标",
-      "view_list": "列表",
-      "partial_action_failed": "成功 {{success}} 项，失败 {{failed}} 项"
+      "view_list": "列表"
     },
     "filter_empty_hint": "当前目录无匹配项，按 Enter 执行递归搜索",
     "forward": "前进 (Alt+Right)",
@@ -2204,13 +2204,13 @@
         "arrange_column": "垂直排列图标",
         "arrange_row": "水平排列图标",
         "delete_shortcut": "删除快捷方式",
+        "delete_shortcuts": "删除快捷方式 ({{count}})",
         "open_app": "打开 {{name}}",
+        "open_multiple": "打开 ({{count}})",
         "rename_shortcut": "重命名快捷方式",
         "reset_positions": "重置图标位置",
         "reset_positions_desc": "将所有桌面图标恢复为默认垂直排列位置",
-        "sort_name": "按名称排列",
-        "open_multiple": "打开 ({{count}})",
-        "delete_shortcuts": "删除快捷方式 ({{count}})"
+        "sort_name": "按名称排列"
       },
       "maximize": "最大化",
       "minimize": "最小化",
