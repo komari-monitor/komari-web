@@ -6,16 +6,17 @@ import {
   Dialog,
   Flex,
   SegmentedControl,
+  Select,
   Switch,
   Text,
   TextArea,
   TextField,
 } from "@radix-ui/themes";
+import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { Collapse } from "@/components/motion";
 import Tips from "@/components/ui/tips";
-import { SelectOrInput } from "@/components/ui/select-or-input";
-import { SettingCardCollapse } from "@/components/admin/SettingCard";
 import { editClient } from "./api";
 import { buildBillingExpiredAtPayload } from "./billingExpiry";
 import {
@@ -74,6 +75,7 @@ export default function BatchEditDialog({
 
   const [enableAutoRenewal, setEnableAutoRenewal] = useState(false);
   const [autoRenewal, setAutoRenewal] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
 
   const existingGroups = useMemo(() => {
     const set = new Set<string>();
@@ -132,6 +134,7 @@ export default function BatchEditDialog({
     setExpiredAt("");
     setEnableAutoRenewal(false);
     setAutoRenewal(false);
+    setBillingOpen(false);
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -233,26 +236,49 @@ export default function BatchEditDialog({
           })}
         </Dialog.Description>
 
-        <div className="mt-4 flex flex-col gap-km-block max-h-[65vh] overflow-y-auto pr-1">
+        <div className="mt-4 max-h-[65vh] overflow-y-auto overflow-x-hidden pr-1 space-y-4">
           {/* 分组 */}
           <FieldRow
             checked={enableGroup}
             onCheckedChange={setEnableGroup}
             label={t("common.group", "分组")}
           >
-            <SelectOrInput
-              options={existingGroups}
-              value={group}
-              onChange={(val) => {
-                setGroup(val);
-                if (!enableGroup) setEnableGroup(true);
-              }}
-              placeholder={t(
-                "admin.nodeBatch.groupPlaceholder",
-                "输入分组名，留空可清空分组",
+            <Flex direction="column" gap="2">
+              {existingGroups.length > 0 && (
+                <Select.Root
+                  value={existingGroups.includes(group) ? group : undefined}
+                  onValueChange={(val) => {
+                    setGroup(val);
+                    if (!enableGroup) setEnableGroup(true);
+                  }}
+                  disabled={!enableGroup}
+                >
+                  <Select.Trigger
+                    className="w-full"
+                    placeholder={t("common.group", "分组")}
+                  />
+                  <Select.Content position="popper">
+                    {existingGroups.map((item) => (
+                      <Select.Item key={item} value={item}>
+                        {item}
+                      </Select.Item>
+                    ))}
+                  </Select.Content>
+                </Select.Root>
               )}
-              disabled={!enableGroup}
-            />
+              <TextField.Root
+                value={group}
+                onChange={(e) => {
+                  setGroup(e.target.value);
+                  if (!enableGroup) setEnableGroup(true);
+                }}
+                placeholder={t(
+                  "admin.nodeBatch.groupPlaceholder",
+                  "输入分组名，留空可清空分组",
+                )}
+                disabled={!enableGroup}
+              />
+            </Flex>
           </FieldRow>
 
           {/* 标签 */}
@@ -358,7 +384,7 @@ export default function BatchEditDialog({
           <Flex
             align="center"
             justify="between"
-            className="rounded-md border p-3"
+            className="w-full rounded-md border px-3 py-2.5"
             style={{ borderColor: "var(--gray-a5)" }}
           >
             <Flex align="center" gap="2">
@@ -385,125 +411,167 @@ export default function BatchEditDialog({
             />
           </Flex>
 
-          {/* 账单信息（可选展开） */}
-          <SettingCardCollapse
-            title={t("admin.nodeBatch.billingSection", "账单信息（可选）")}
-            defaultOpen={false}
+          {/* 账单信息（可选展开，垂直布局避免 SettingCard 的 column+wrap 横向折列） */}
+          <div
+            className="w-full rounded-md border overflow-hidden"
+            style={{ borderColor: "var(--gray-a5)" }}
           >
-            <Flex direction="column" gap="3" pt="2">
-              <FieldRow
-                checked={enablePrice}
-                onCheckedChange={setEnablePrice}
-                label={
-                  <span className="inline-flex items-center gap-1">
-                    {t("admin.nodeTable.price", "价格")}
-                    <Text size="1" color="gray">
-                      {t("admin.nodeTable.priceTips")}
-                    </Text>
-                  </span>
-                }
+            <button
+              type="button"
+              aria-expanded={billingOpen}
+              onClick={() => setBillingOpen((prev) => !prev)}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-[var(--gray-a2)]"
+            >
+              <span>{t("admin.nodeBatch.billingSection", "账单信息（可选）")}</span>
+              <ChevronDown
+                size={16}
+                className={`shrink-0 text-muted-foreground transition-transform duration-150 ${
+                  billingOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+            <Collapse open={billingOpen} aria-hidden={!billingOpen || undefined}>
+              <div
+                className="w-full border-t px-3 py-3 space-y-4"
+                style={{ borderColor: "var(--gray-a4)" }}
               >
-                <TextField.Root
-                  type="number"
-                  step="any"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  disabled={!enablePrice}
-                  placeholder="0"
-                />
-              </FieldRow>
-
-              <FieldRow
-                checked={enableCurrency}
-                onCheckedChange={setEnableCurrency}
-                label={
-                  <span className="inline-flex items-center gap-1">
-                    {t("admin.nodeTable.currency", "货币")}
-                    <Text size="1" color="gray">
-                      {t("admin.nodeTable.currencyTips")}
-                    </Text>
-                  </span>
-                }
-              >
-                <TextField.Root
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  disabled={!enableCurrency}
-                />
-              </FieldRow>
-
-              <FieldRow
-                checked={enableBillingCycle}
-                onCheckedChange={setEnableBillingCycle}
-                label={t("admin.nodeTable.billingCycle", "计费周期")}
-              >
-                <SelectOrInput
-                  options={billingCycleOptions}
-                  type="number"
-                  value={billingCycle}
-                  onChange={setBillingCycle}
-                  disabled={!enableBillingCycle}
-                />
-              </FieldRow>
-
-              <FieldRow
-                checked={enableExpiredAt}
-                onCheckedChange={setEnableExpiredAt}
-                label={t("admin.nodeTable.expiredAt", "到期时间")}
-              >
-                <TextField.Root
-                  ref={expiredAtInputRef}
-                  type="date"
-                  value={expiredAt}
-                  onChange={(e) => setExpiredAt(e.target.value)}
-                  disabled={!enableExpiredAt}
+                <FieldRow
+                  checked={enablePrice}
+                  onCheckedChange={setEnablePrice}
+                  label={
+                    <span className="inline-flex items-center gap-1 flex-wrap">
+                      {t("admin.nodeTable.price", "价格")}
+                      <Text size="1" color="gray">
+                        {t("admin.nodeTable.priceTips")}
+                      </Text>
+                    </span>
+                  }
                 >
-                  <TextField.Slot side="right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="1"
-                      disabled={!enableExpiredAt}
-                      onClick={() => {
-                        const futureDate = new Date();
-                        futureDate.setFullYear(futureDate.getFullYear() + 200);
-                        setExpiredAt(futureDate.toISOString().slice(0, 10));
-                      }}
-                    >
-                      {t("admin.nodeTable.setToLongTerm", "设置为长期")}
-                    </Button>
-                  </TextField.Slot>
-                </TextField.Root>
-              </FieldRow>
-
-              <Flex
-                align="center"
-                justify="between"
-                className="rounded-md border p-3"
-                style={{ borderColor: "var(--gray-a5)" }}
-              >
-                <Flex align="center" gap="2">
-                  <Checkbox
-                    checked={enableAutoRenewal}
-                    onCheckedChange={(checked) =>
-                      setEnableAutoRenewal(Boolean(checked))
-                    }
+                  <TextField.Root
+                    type="number"
+                    step="any"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    disabled={!enablePrice}
+                    placeholder="0"
                   />
-                  <label
-                    className="text-sm font-medium cursor-pointer"
-                    onClick={() => setEnableAutoRenewal((prev) => !prev)}
+                </FieldRow>
+
+                <FieldRow
+                  checked={enableCurrency}
+                  onCheckedChange={setEnableCurrency}
+                  label={
+                    <span className="inline-flex items-center gap-1 flex-wrap">
+                      {t("admin.nodeTable.currency", "货币")}
+                      <Text size="1" color="gray">
+                        {t("admin.nodeTable.currencyTips")}
+                      </Text>
+                    </span>
+                  }
+                >
+                  <TextField.Root
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    disabled={!enableCurrency}
+                  />
+                </FieldRow>
+
+                <FieldRow
+                  checked={enableBillingCycle}
+                  onCheckedChange={setEnableBillingCycle}
+                  label={t("admin.nodeTable.billingCycle", "计费周期")}
+                >
+                  <Flex direction="column" gap="2">
+                    <Select.Root
+                      value={
+                        billingCycleOptions.some((opt) => opt.value === billingCycle)
+                          ? billingCycle
+                          : undefined
+                      }
+                      onValueChange={setBillingCycle}
+                      disabled={!enableBillingCycle}
+                    >
+                      <Select.Trigger
+                        className="w-full"
+                        placeholder={t("admin.nodeTable.billingCycle", "计费周期")}
+                      />
+                      <Select.Content position="popper">
+                        {billingCycleOptions.map((opt) => (
+                          <Select.Item key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </Select.Item>
+                        ))}
+                      </Select.Content>
+                    </Select.Root>
+                    <TextField.Root
+                      type="number"
+                      value={billingCycle}
+                      onChange={(e) => setBillingCycle(e.target.value)}
+                      disabled={!enableBillingCycle}
+                      placeholder="30"
+                    />
+                  </Flex>
+                </FieldRow>
+
+                <FieldRow
+                  checked={enableExpiredAt}
+                  onCheckedChange={setEnableExpiredAt}
+                  label={t("admin.nodeTable.expiredAt", "到期时间")}
+                >
+                  <TextField.Root
+                    ref={expiredAtInputRef}
+                    type="date"
+                    value={expiredAt}
+                    onChange={(e) => setExpiredAt(e.target.value)}
+                    disabled={!enableExpiredAt}
                   >
-                    {t("admin.nodeTable.autoRenewal", "自动续费")}
-                  </label>
+                    <TextField.Slot side="right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="1"
+                        disabled={!enableExpiredAt}
+                        onClick={() => {
+                          const futureDate = new Date();
+                          futureDate.setFullYear(futureDate.getFullYear() + 200);
+                          setExpiredAt(futureDate.toISOString().slice(0, 10));
+                        }}
+                      >
+                        {t("admin.nodeTable.setToLongTerm", "设置为长期")}
+                      </Button>
+                    </TextField.Slot>
+                  </TextField.Root>
+                </FieldRow>
+
+                <Flex
+                  align="center"
+                  justify="between"
+                  className="w-full rounded-md border px-3 py-2.5"
+                  style={{ borderColor: "var(--gray-a5)" }}
+                >
+                  <Flex align="center" gap="2">
+                    <Checkbox
+                      checked={enableAutoRenewal}
+                      onCheckedChange={(checked) =>
+                        setEnableAutoRenewal(Boolean(checked))
+                      }
+                    />
+                    <label
+                      className="text-sm font-medium cursor-pointer"
+                      onClick={() => setEnableAutoRenewal((prev) => !prev)}
+                    >
+                      {t("admin.nodeTable.autoRenewal", "自动续费")}
+                    </label>
+                  </Flex>
+                  <Switch
+                    checked={autoRenewal}
+                    disabled={!enableAutoRenewal}
+                    onCheckedChange={setAutoRenewal}
+                  />
                 </Flex>
-                <Switch
-                  checked={autoRenewal}
-                  disabled={!enableAutoRenewal}
-                  onCheckedChange={setAutoRenewal}
-                />
-              </Flex>
-            </Flex>
-          </SettingCardCollapse>
+              </div>
+            </Collapse>
+          </div>
         </div>
 
         <Flex justify="end" gap="2" mt="5">

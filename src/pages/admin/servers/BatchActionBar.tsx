@@ -117,22 +117,29 @@ export default function BatchActionBar({
             align="center"
             justify="between"
             wrap="wrap"
-            gap="2"
+            gap="3"
             px="3"
             py="2"
-            className="rounded-md border"
+            className="rounded-md"
             style={{
-              backgroundColor: "var(--accent-a2)",
-              borderColor: "var(--accent-a6)",
+              backgroundColor: "var(--accent-3)",
+              border: "1px solid var(--accent-5)",
             }}
           >
-            <Flex align="center" gap="2">
-              <Badge color="blue" variant="solid" size="2">
-                <AnimatedNumber value={count} />
-              </Badge>
-              <Text size="2" weight="medium">
-                {t("admin.nodeBatch.selectedLabel", "个节点已选中")}
-              </Text>
+            <Flex align="center" gap="3">
+              <Flex align="center" gap="2">
+                <Badge variant="soft" size="2">
+                  <AnimatedNumber value={count} />
+                </Badge>
+                <Text size="2" weight="medium">
+                  {t("admin.nodeBatch.selectedLabel", "个节点已选中")}
+                </Text>
+              </Flex>
+              <span
+                className="h-3.5 w-px"
+                style={{ backgroundColor: "var(--gray-a5)" }}
+                aria-hidden="true"
+              />
               <Button
                 variant="ghost"
                 color="gray"
@@ -144,7 +151,7 @@ export default function BatchActionBar({
               </Button>
             </Flex>
 
-            <Flex align="center" gap="2" wrap="wrap">
+            <Flex align="center" gap="3" wrap="wrap">
               <Button
                 variant="soft"
                 size="1"
@@ -155,7 +162,8 @@ export default function BatchActionBar({
               </Button>
 
               <Button
-                variant="soft"
+                variant="ghost"
+                color="gray"
                 size="1"
                 onClick={() => setVersionOpen(true)}
               >
@@ -163,7 +171,12 @@ export default function BatchActionBar({
                 {t("admin.nodeBatch.switchVersion", "更改 Agent 版本")}
               </Button>
 
-              <Button variant="soft" size="1" onClick={handleExec}>
+              <Button
+                variant="ghost"
+                color="gray"
+                size="1"
+                onClick={handleExec}
+              >
                 <Terminal size={14} />
                 {t("admin.nodeBatch.exec", "批量执行")}
               </Button>
@@ -171,7 +184,7 @@ export default function BatchActionBar({
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger>
                   <Button
-                    variant="soft"
+                    variant="ghost"
                     color="gray"
                     size="1"
                     disabled={updatingHidden}
@@ -209,8 +222,14 @@ export default function BatchActionBar({
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
 
+              <span
+                className="h-3.5 w-px"
+                style={{ backgroundColor: "var(--gray-a5)" }}
+                aria-hidden="true"
+              />
+
               <Button
-                variant="soft"
+                variant="ghost"
                 color="red"
                 size="1"
                 onClick={() => setDeleteOpen(true)}

@@ -8,7 +8,9 @@ import {
   Flex,
   IconButton,
   SegmentedControl,
+  Select,
   Text,
+  TextField,
 } from "@radix-ui/themes";
 import {
   AlertCircle,
@@ -19,7 +21,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { SelectOrInput, type SelectOption } from "@/components/ui/select-or-input";
 import {
   fetchAgentReleases,
   switchAgentVersion,
@@ -76,39 +77,21 @@ export default function BatchSwitchVersionDialog({
     void loadReleases(false);
   }, [open, loadReleases]);
 
-  const versionOptions = useMemo<SelectOption<string>[]>(() => {
-    const presets: SelectOption<string>[] = [
-      {
-        value: "latest",
-        label: `latest — ${t("admin.nodeBatch.versionPresetLatest", "最新正式版")}`,
-      },
-      {
-        value: "snapshot",
-        label: `snapshot — ${t("admin.nodeBatch.versionPresetSnapshot", "最新快照版")}`,
-      },
-    ];
+  const filteredReleases = useMemo(() => {
+    return releases
+      .filter((item) => {
+        if (releaseFilter === "stable") return !item.isSnapshot;
+        if (releaseFilter === "snapshot") return item.isSnapshot;
+        return true;
+      })
+      .slice(0, 60);
+  }, [releases, releaseFilter]);
 
-    const filtered = releases.filter((item) => {
-      if (releaseFilter === "stable") return !item.isSnapshot;
-      if (releaseFilter === "snapshot") return item.isSnapshot;
-      return true;
-    });
-
-    const releaseOpts: SelectOption<string>[] = filtered.slice(0, 60).map((item) => {
-      const date = item.published_at ? item.published_at.slice(0, 10) : "";
-      const tagType = item.isSnapshot
-        ? t("admin.nodeBatch.versionTagSnapshot", "快照")
-        : t("admin.nodeBatch.versionTagStable", "正式");
-      return {
-        value: item.tag_name,
-        label: date
-          ? `${item.tag_name} (${tagType} · ${date})`
-          : `${item.tag_name} (${tagType})`,
-      };
-    });
-
-    return [...presets, ...releaseOpts];
-  }, [releases, releaseFilter, t]);
+  const knownSelectValues = useMemo(() => {
+    const set = new Set<string>(["latest", "snapshot"]);
+    for (const item of filteredReleases) set.add(item.tag_name);
+    return set;
+  }, [filteredReleases]);
 
   const formatDispatchError = useCallback(
     (err: unknown): string => {
@@ -203,7 +186,7 @@ export default function BatchSwitchVersionDialog({
         </Dialog.Description>
 
         <Flex direction="column" gap="4" mt="4">
-          <Callout.Root color="blue" variant="soft" size="1">
+          <Callout.Root variant="soft" size="1">
             <Callout.Icon>
               <Info size={14} />
             </Callout.Icon>
@@ -215,12 +198,12 @@ export default function BatchSwitchVersionDialog({
             </Callout.Text>
           </Callout.Root>
 
-          {/* 目标版本选择与手动输入 */}
+          {/* 目标版本选择与手动输入（使用 Radix 原生 Select + TextField，与全站对话框风格一致） */}
           <Flex direction="column" gap="2">
             <Flex align="center" justify="between" gap="2" wrap="wrap">
-              <label className="text-sm font-medium">
+              <Text as="label" size="2" weight="bold">
                 {t("admin.nodeBatch.versionTargetLabel", "目标版本")}
-              </label>
+              </Text>
               <Flex align="center" gap="2">
                 <SegmentedControl.Root
                   value={releaseFilter}
@@ -238,7 +221,7 @@ export default function BatchSwitchVersionDialog({
                   </SegmentedControl.Item>
                 </SegmentedControl.Root>
                 <IconButton
-                  variant="soft"
+                  variant="ghost"
                   color="gray"
                   size="1"
                   title={t("admin.nodeBatch.versionRefreshReleases", "刷新版本列表")}
@@ -253,55 +236,72 @@ export default function BatchSwitchVersionDialog({
               </Flex>
             </Flex>
 
-            <SelectOrInput
-              options={versionOptions}
-              value={versionInput}
-              onChange={(val) => {
+            <Select.Root
+              value={knownSelectValues.has(trimmedVersion) ? trimmedVersion : undefined}
+              onValueChange={(val) => {
                 setVersionInput(val);
+                if (results) setResults(null);
+              }}
+              disabled={submitting}
+            >
+              <Select.Trigger
+                className="w-full"
+                placeholder={t(
+                  "admin.nodeBatch.versionPlaceholder",
+                  "latest / snapshot / 1.2.* / 1.2.3 / Snapshot-...",
+                )}
+              />
+              <Select.Content position="popper">
+                <Select.Group>
+                  <Select.Item value="latest">
+                    latest — {t("admin.nodeBatch.versionPresetLatest", "最新正式版")}
+                  </Select.Item>
+                  <Select.Item value="snapshot">
+                    snapshot — {t("admin.nodeBatch.versionPresetSnapshot", "最新快照版")}
+                  </Select.Item>
+                </Select.Group>
+                {filteredReleases.length > 0 && (
+                  <>
+                    <Select.Separator />
+                    <Select.Group>
+                      {filteredReleases.map((item) => {
+                        const date = item.published_at ? item.published_at.slice(0, 10) : "";
+                        const tagType = item.isSnapshot
+                          ? t("admin.nodeBatch.versionTagSnapshot", "快照")
+                          : t("admin.nodeBatch.versionTagStable", "正式");
+                        return (
+                          <Select.Item key={item.tag_name} value={item.tag_name}>
+                            {date
+                              ? `${item.tag_name} (${tagType} · ${date})`
+                              : `${item.tag_name} (${tagType})`}
+                          </Select.Item>
+                        );
+                      })}
+                    </Select.Group>
+                  </>
+                )}
+              </Select.Content>
+            </Select.Root>
+
+            <TextField.Root
+              value={versionInput}
+              onChange={(e) => {
+                setVersionInput(e.target.value);
                 if (results) setResults(null);
               }}
               placeholder={t(
                 "admin.nodeBatch.versionPlaceholder",
                 "latest / snapshot / 1.2.* / 1.2.3 / Snapshot-...",
               )}
-              allowCustomInput
               disabled={submitting}
             />
 
-            <Flex gap="2" wrap="wrap" align="center">
-              <Button
-                type="button"
-                variant={trimmedVersion === "latest" ? "solid" : "soft"}
-                size="1"
-                color="gray"
-                disabled={submitting}
-                onClick={() => {
-                  setVersionInput("latest");
-                  if (results) setResults(null);
-                }}
-              >
-                latest
-              </Button>
-              <Button
-                type="button"
-                variant={trimmedVersion === "snapshot" ? "solid" : "soft"}
-                size="1"
-                color="gray"
-                disabled={submitting}
-                onClick={() => {
-                  setVersionInput("snapshot");
-                  if (results) setResults(null);
-                }}
-              >
-                snapshot
-              </Button>
-              <Text size="1" color="gray">
-                {t(
-                  "admin.nodeBatch.versionFormatHint",
-                  "支持 latest、snapshot、主次版本通配（如 1.2.*）或精确版本",
-                )}
-              </Text>
-            </Flex>
+            <Text size="1" color="gray">
+              {t(
+                "admin.nodeBatch.versionFormatHint",
+                "支持 latest、snapshot、主次版本通配（如 1.2.*）或精确版本",
+              )}
+            </Text>
 
             {trimmedVersion && !isTargetValid && (
               <Text size="1" color="red">
