@@ -106,6 +106,7 @@ export default function GeneralSettings() {
           { value: "ipinfo", label: "ipinfo.io" },
           { value: "ip2location", label: "IP2Location.io" },
           { value: "internetdata", label: "InternetData" },
+          { value: "ipwhoorg", label: "IPWho.org (API key required)" },
         ]}
         OnSave={async (value) => {
           await saveSettings({ geo_ip_provider: value }, t);
