@@ -1,15 +1,42 @@
-import React, { useCallback, useMemo, useState } from "react";
-import type { NodeDetail } from "@/contexts/NodeDetailsContext";
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import { useNodeDetails, type NodeDetail } from "@/contexts/NodeDetailsContext";
 import { Checkbox } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
-import { DndContext, closestCenter, useSensor, useSensors, TouchSensor, MouseSensor, KeyboardSensor } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { DndContext, closestCenter, useSensor, useSensors, TouchSensor, MouseSensor, KeyboardSensor, type DragEndEvent } from "@dnd-kit/core";
+import { arrayMove, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { toast } from "sonner";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AnimatePresence } from "motion/react";
 import { reorderClients } from "./api";
 import useIsSnapshotBackend from "./useIsSnapshotBackend";
 import SortableRow from "./SortableRow";
+
+type NodeOrder = Record<string, number>;
+
+function byOrder(order: NodeOrder | null) {
+  return (a: NodeDetail, b: NodeDetail) =>
+    (order?.[a.uuid] ?? a.weight) - (order?.[b.uuid] ?? b.weight);
+}
+
+// 搜索时只交换可见行的权重。可见行与其他行权重相同时，按完整列表的位置重新编号。
+function buildOrder(nodes: NodeDetail[], reordered: NodeDetail[], pending: NodeOrder | null) {
+  const visible = new Set(reordered.map((node) => node.uuid));
+  const all = [...nodes].sort(byOrder(pending));
+  const weights = all.map((node) => pending?.[node.uuid] ?? node.weight);
+  const renumber = all.some((node, i) =>
+    visible.has(node.uuid) && (weights[i] === weights[i - 1] || weights[i] === weights[i + 1]),
+  );
+  const order: NodeOrder = {};
+  let next = 0;
+  all.forEach((node, i) => {
+    const item = visible.has(node.uuid) ? reordered[next++] : node;
+    if (renumber || item.uuid !== node.uuid || pending?.[item.uuid] !== undefined) {
+      order[item.uuid] = renumber ? i : weights[i];
+    }
+  });
+  // 拖拽期间节点可能被删除，不能提交不完整的排列。
+  return next === reordered.length ? order : null;
+}
 
 const NodeTable = ({
   nodes,
@@ -39,52 +66,56 @@ const NodeTable = ({
     }),
     useSensor(KeyboardSensor, {})
   );
-  // 添加 localNodes 状态，实现即时 UI 更新
-  const [localNodes, setLocalNodes] = useState<NodeDetail[]>(nodes);
-  const [isDragging, setIsDragging] = useState(false);
+  const { nodeDetail, refresh, applySavedOrder } = useNodeDetails();
+  const [dragNodes, setDragNodes] = useState<NodeDetail[] | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<NodeOrder | null>(null);
+  const latestOrder = useRef<NodeOrder | null>(null);
   const isSnapshotBackend = useIsSnapshotBackend();
-  // 拖拽过程中忽略后台 5 秒轮询写回，避免排序顺序被半途覆盖
-  React.useEffect(() => {
-    if (!isDragging) {
-      setLocalNodes(nodes);
-    }
-  }, [nodes, isDragging]);
+  // 拖拽期间固定行；松手后只覆盖排序，不阻止其他节点信息刷新。
+  const localNodes = useMemo(() => {
+    if (dragNodes) return dragNodes;
+    if (!pendingOrder) return nodes;
+    return [...nodes].sort(byOrder(pendingOrder));
+  }, [dragNodes, pendingOrder, nodes]);
   const handleDragStart = () => {
-    setIsDragging(true);
+    setDragNodes(localNodes);
     if ("vibrate" in navigator) {
       navigator.vibrate(50);
     }
   };
 
-  const handleDragEnd = async (event: any) => {
-    setIsDragging(false);
-    const { active, over } = event;
+  const handleDragEnd = async ({ active, over }: DragEndEvent) => {
+    setDragNodes(null);
     if (!over || active.id === over.id) return;
 
     const oldIndex = localNodes.findIndex((node) => node.uuid === active.id);
     const newIndex = localNodes.findIndex((node) => node.uuid === over.id);
-    const reorderedNodes = Array.from(localNodes);
-    const [reorderedItem] = reorderedNodes.splice(oldIndex, 1);
-    reorderedNodes.splice(newIndex, 0, reorderedItem);
-
-    // 立即更新 UI
-    setLocalNodes(reorderedNodes);
+    if (oldIndex < 0 || newIndex < 0) return;
+    const order = buildOrder(nodeDetail, arrayMove(localNodes, oldIndex, newIndex), pendingOrder);
+    if (!order) return;
+    setPendingOrder(order);
 
     if ("vibrate" in navigator) {
       navigator.vibrate([30, 10, 30]);
     }
 
-    try {
-      const orderData = reorderedNodes.reduce((acc, node, index) => {
-        acc[node.uuid] = index;
-        return acc;
-      }, {} as Record<string, number>);
-
-      await reorderClients(orderData);
-      // 不再调用 refresh，以免覆盖本地排序
-    } catch {
-      toast.error(t("admin.nodeTable.errorRefreshNodeList"));
+    // 串行保存，合并同一请求期间的多次拖拽。
+    const saving = latestOrder.current !== null;
+    latestOrder.current = order;
+    if (saving) return;
+    while (latestOrder.current) {
+      const current: NodeOrder = latestOrder.current;
+      try {
+        await reorderClients(current);
+        applySavedOrder(current);
+      } catch {
+        if (latestOrder.current === current) toast.error(t("admin.nodeEdit.saveError"));
+      }
+      if (latestOrder.current === current) latestOrder.current = null;
     }
+    // reload 会替换旧查询，忽略保存前发出、晚于保存返回的轮询。
+    refresh();
+    setPendingOrder(null);
   };
 
   const selectedSet = useMemo(() => new Set(selectedNodes), [selectedNodes]);
@@ -137,13 +168,14 @@ const NodeTable = ({
   return (
     <div
       className={`rounded-md overflow-hidden ${
-        isDragging ? "select-none" : ""
+        dragNodes ? "select-none" : ""
       }`}
     >
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragStart={handleDragStart}
+        onDragCancel={() => setDragNodes(null)}
         onDragEnd={handleDragEnd}
       >
         <Table>
