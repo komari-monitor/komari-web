@@ -72,10 +72,12 @@ const Layout = () => {
     setSelectedNodes((prev) => prev.filter((id) => !removeSet.has(id)));
   }, []);
 
-  if (error) return <div>{error}</div>;
+  // 后台刷新失败时保留已有列表，避免卸载正在保存排序的表格。
+  if (error && isEmpty) return <div>{error}</div>;
 
   return (
     <div className="km-page km-page-admin-index">
+      {error && <div role="alert">{error}</div>}
       <Header
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
@@ -103,7 +105,7 @@ const Layout = () => {
         ) : (
           <Skeletonize loading={pending} className="km-setting-card-skeleton">
             <NodeTable
-              // 占位行与真实行 uuid 不同：换一棵子树，让 localNodes 直接从真实数据初始化
+              // 占位行与真实行 uuid 不同，避免沿用占位行的拖拽状态。
               key={pending ? "placeholder" : "data"}
               nodes={pending ? PLACEHOLDER_NODES : filteredNodes}
               selectedNodes={pending ? [] : selectedNodes}

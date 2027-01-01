@@ -4,8 +4,7 @@ import { getRPC2Client } from "@/contexts/RPC2Context";
 /**
  * 服务器列表页用到的 /api/admin/client/* 接口。
  *
- * 除 editClient 外，原实现都不检查 HTTP 状态和响应体 status：只有网络错误会进 catch 提示。
- * 这里保持一致：HTTP 错误（ApiError）吞掉，网络错误照常抛出。
+ * 仅保留旧接口忽略 HTTP 错误的行为。排序需要感知失败以回滚界面。
  */
 async function ignoreHttpError(request: Promise<unknown>): Promise<void> {
   try {
@@ -21,8 +20,18 @@ const post = (url: string, json?: unknown) =>
 export const addClient = (name: string) => post("/api/admin/client/add", { name });
 
 /** 拖拽排序：{ uuid: 序号 } */
-export const reorderClients = (order: Record<string, number>) =>
-  post("/api/admin/client/order", order);
+export async function reorderClients(order: Record<string, number>) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const result = await api.post<{ status: string }>("/api/admin/client/order", order, {
+      signal: controller.signal,
+    });
+    if (result?.status !== "success") throw new Error("Invalid reorder response");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 export const removeClient = (uuid: string) => post(`/api/admin/client/${uuid}/remove`);
 
