@@ -6,6 +6,7 @@ import { DndContext, closestCenter, useSensor, useSensors, TouchSensor, MouseSen
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { toast } from "sonner";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { AnimatePresence } from "motion/react";
 import { reorderClients } from "./api";
 import useIsSnapshotBackend from "./useIsSnapshotBackend";
@@ -143,6 +144,7 @@ const NodeTable = ({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
+        modifiers={[restrictToParentElement, restrictToVerticalAxis]}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
